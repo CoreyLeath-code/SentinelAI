@@ -228,6 +228,8 @@ All configuration is via environment variables. Copy `.env.example` to `.env` an
 | `SENTINEL_MODEL_CHECKPOINT` | *(unset)* | Optional filesystem path to a locally trained, reviewed `SentinelModel` state dictionary |
 | `SENTINEL_MODEL_SHA256` | *(unset)* | Required hexadecimal SHA-256 digest of that checkpoint; `POST /predict` returns 503 if missing or mismatched |
 
+**Standalone inference dashboard:** `dashboard/app.py` (separate from the Compose `streamlit-dashboard` service) sends requests only to `http://127.0.0.1:8000/infer`. Run the GPU inference API and this dashboard on the same trusted host, configure the same `API_BEARER_TOKEN` in both processes, and keep the dashboard bound to loopback (for example, `streamlit run dashboard/app.py --server.address 127.0.0.1`). Do not expose the dashboard publicly without separate user authentication and authorization. Arbitrary destinations, redirects, and environment-configured HTTP proxies are intentionally disabled.
+
 **GPU inference trust boundary:** `POST /predict` never fabricates model outputs from newly initialized weights. Train a compatible 16-feature `SentinelModel` separately, save its state dictionary from trusted code, compute its SHA-256 digest and mount the reviewed artifact read-only. Both variables must be configured before predictions are enabled; the repo does not include a trained checkpoint or independently validated prediction-quality metrics.
 
 **Snowflake (optional):** set `WAREHOUSE_MODE=snowflake` and fill in `SNOWFLAKE_ACCOUNT`, `SNOWFLAKE_USER`, `SNOWFLAKE_PASSWORD`, `SNOWFLAKE_DATABASE`, `SNOWFLAKE_SCHEMA`, `SNOWFLAKE_WAREHOUSE`.
