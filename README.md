@@ -540,3 +540,7 @@ Reference Prometheus recording rules track observed rolling availability and lat
 ### Structured request correlation
 
 Operation responses include a server-generated `X-Request-ID` that correlates privacy-conscious application and reference gateway JSON records. See [request correlation and operator workflow](docs/request-correlation.md).
+
+### Grafana reliability dashboard
+
+The provisioned **SentinelAI — Reliability & Operations** dashboard visualizes SLOs, error budgets, burn rates, core service health and shared delivery queues. See [reliability dashboard guide](docs/reliability-dashboard.md).

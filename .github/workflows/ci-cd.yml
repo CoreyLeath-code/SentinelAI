@@ -711,3 +711,26 @@ jobs:
       - name: Remove disposable services and state
         if: always()
         run: docker compose down --volumes
+
+  grafana-reliability:
+    name: Grafana provisioned reliability dashboard contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      POSTGRES_PASSWORD: ci-only-grafana-unused
+      DATABASE_URL: postgres://sentinel:ci-only-grafana-unused@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-grafana-dashboard-password
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Start disposable monitoring stack
+        run: docker compose up -d prometheus grafana
+      - name: Verify dashboard provisioning and executable Prometheus queries
+        run: python3 monitoring/test_grafana_reliability.py
+      - name: Inspect startup diagnostics
+        if: failure()
+        run: docker compose logs --tail=100 prometheus grafana
+      - name: Remove disposable monitoring data
+        if: always()
+        run: docker compose down --volumes
