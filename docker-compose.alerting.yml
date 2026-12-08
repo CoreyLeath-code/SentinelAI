@@ -1,0 +1,47 @@
+# Opt-in local notification demonstration. Do not publish either receiver port.
+# Apply after the base Compose file; segmented users also apply the alerting
+# segmentation overlay documented in docs/alert-delivery.md.
+services:
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus.alerting.yml:/etc/prometheus/prometheus.yml:ro
+    networks:
+      - default
+      - alert-delivery
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 64
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+      - "--cluster.listen-address="
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    networks: [alert-delivery]
+  alert-sink:
+    image: python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    pids_limit: 32
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    command: ["python", "/app/alert_sink.py"]
+    volumes:
+      - ./monitoring/alert_sink.py:/app/alert_sink.py:ro
+    networks: [alert-delivery]
+networks:
+  alert-delivery:
+    internal: true
+volumes:
+  alertmanager-data:
