@@ -8,6 +8,8 @@ on:
       - "terraform/**"
       - "docker/initdb/**"
       - "docker/roles/**"
+      - "monitoring/**"
+      - "docker-compose.yml"
       - ".github/workflows/aws-telemetry.yml"
   push:
     branches: [main]
@@ -16,6 +18,8 @@ on:
       - "terraform/**"
       - "docker/initdb/**"
       - "docker/roles/**"
+      - "monitoring/**"
+      - "docker-compose.yml"
       - ".github/workflows/aws-telemetry.yml"
 
 permissions:
@@ -124,3 +128,16 @@ jobs:
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
+
+  outbox-alerts:
+    name: Prometheus outbox rule contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate Prometheus config and evaluate alert firing and recovery
+        run: |
+          docker run --rm --network none -v "$PWD/monitoring:/etc/prometheus:ro" --entrypoint /bin/promtool prom/prometheus:v2.52.0 check config /etc/prometheus/prometheus.yml
+          docker run --rm --network none -v "$PWD/monitoring:/etc/prometheus:ro" -w /etc/prometheus --entrypoint /bin/promtool prom/prometheus:v2.52.0 test rules outbox.rules.test.yml
