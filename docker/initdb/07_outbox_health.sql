@@ -17,7 +17,7 @@ AS $$
                count(*) FILTER (WHERE dead_lettered_at IS NOT NULL) AS dead,
                count(*) FILTER (WHERE dead_lettered_at IS NULL AND attempts>0 AND lease_token IS NULL) AS retrying,
                count(*) FILTER (WHERE dead_lettered_at IS NULL AND lease_until<=now()) AS expired,
-               coalesce(greatest(0,extract(epoch FROM now()-min(created_at) FILTER (WHERE dead_lettered_at IS NULL))),0)::double precision AS oldest
+               coalesce(greatest(0,extract(epoch FROM now()-(min(created_at) FILTER (WHERE dead_lettered_at IS NULL)))),0)::double precision AS oldest
         FROM public.firehose_outbox
     ) q WHERE b.singleton;
 $$;
