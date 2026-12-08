@@ -1,0 +1,3 @@
+# Kubernetes deployment
+
+The supported private core staging path is [helm/sentinel](../helm/sentinel/Chart.yaml). Follow the [Kubernetes staging guide](../docs/kubernetes-staging.md) for verified image digests, secrets, database TLS, namespace security and network isolation. This directory deliberately contains no applyable manifests. The old GPU, backend, frontend, autoscaler, Node and ServiceMonitor experiments are [archived](../docs/reference/retired-kubernetes-manifests.md) for reference only. They are not migrated or certified workloads. Do not run `kubectl apply -f k8s/`; this change does not delete resources from a running cluster. Inventory and retire existing legacy installations separately, with operator approval.
