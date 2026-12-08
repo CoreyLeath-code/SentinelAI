@@ -29,7 +29,25 @@ test -z "$(docker ps -aq --filter "name=^/${registry}$" --filter "name=^/${datab
 if kind get clusters | grep -Fxq "$cluster"; then exit 1; fi
 trap cleanup EXIT
 docker run -d --name "$registry" -p 127.0.0.1:5000:5000 registry:2 >/dev/null
-kind create cluster --name "$cluster" --kubeconfig "$KUBECONFIG" --wait 120s
+if [[ "${SENTINEL_POLICY_DRILL:-false}" = true ]]; then
+  cat > "$work/kind.yaml" <<'YAML'
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  podSubnet: 192.168.0.0/16
+YAML
+  kind create cluster --name "$cluster" --kubeconfig "$KUBECONFIG" --config "$work/kind.yaml" --wait 0s
+  curl --fail --silent --show-error --location --max-time 90 \
+    https://raw.githubusercontent.com/projectcalico/calico/v3.32.4/manifests/calico.yaml -o "$work/calico.yaml"
+  kubectl apply -f "$work/calico.yaml"
+  kubectl -n kube-system rollout status daemonset/calico-node --timeout=300s
+  kubectl -n kube-system rollout status deployment/calico-kube-controllers --timeout=300s
+  kubectl wait --for=condition=Ready nodes --all --timeout=300s
+  kubectl -n kube-system rollout status deployment/coredns --timeout=180s
+else
+  kind create cluster --name "$cluster" --kubeconfig "$KUBECONFIG" --wait 120s
+fi
 docker network connect kind "$registry"
 # Map node-local registry hostname to the private registry container.
 for node in $(kind get nodes --name "$cluster"); do
@@ -179,6 +197,9 @@ smoke() {
   return "$rc"
 }
 smoke initial
+if [[ "${SENTINEL_POLICY_DRILL:-false}" = true ]]; then
+  python3 tests/verify_kubernetes_isolation.py "$work" "$namespace" "$db_ip"
+fi
 helm upgrade "$release" helm/sentinel -n "$namespace" -f "$work/values.yaml" --set services.ingestion.replicas=3 --set rolloutToken=upgraded --atomic --wait --timeout 5m
 rollout
 verify_revision upgraded 3
