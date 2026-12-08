@@ -456,3 +456,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 - Reassess this lifecycle when the project gains a real hosted environment, service-level objective, on-call rotation, or regulated-use case.
 
 *Lifecycle statement added during the portfolio L6 audit on 2026-11-11.*
+
+### Least-privilege local warehouse
+
+Use the optional [database role overlay](docs/database-roles.md) to provision independent ingestion, LLM Guard and read-only dashboard credentials. The base Compose configuration remains compatible with the existing shared DSN; production database TLS and secret management are separate requirements.
