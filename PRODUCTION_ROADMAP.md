@@ -12,10 +12,12 @@
 
 ## Phase 1 — P0: Drift engine correctness and API contract
 
-- [ ] Reject empty, mismatched, negative, nonfinite, zero-total and oversized histograms at API/native boundaries; replace permissive parser with strict JSON handling.
-- [ ] Define normalization, deterministic zero-bin smoothing, threshold configuration and comparison semantics; version the changed statistical contract and document migration from v0.1.x.
-- [ ] Bound request size, native process concurrency and timeouts; return sanitized errors and add readiness checks for the native binary.
-- [ ] Add native/Python parity, boundary, malformed input, randomized invariant, and sanitizer tests; update reference benchmark and version evidence rather than reusing old metrics.
+- [x] Reject empty, mismatched, negative, nonfinite, zero-total and oversized histograms at API/native boundaries; replace permissive parser with strict JSON handling.
+- [x] Define normalization, deterministic zero-bin smoothing, threshold configuration and comparison semantics; version the changed statistical contract and document migration from v0.1.x.
+- [x] Bound request size, native process concurrency and timeouts; return sanitized errors and add readiness checks for the native binary.
+- [x] Add native/Python parity, boundary, malformed input, randomized invariant, and sanitizer tests; update reference benchmark and version evidence rather than reusing old metrics.
+
+**Verified evidence:** [PR #90](https://github.com/CoreyLeath-code/SentinelAI/pull/90), [PR #91](https://github.com/CoreyLeath-code/SentinelAI/pull/91), [passing native/API sanitizer job](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48114497275) and [passing v2 benchmark workflow with uploaded artifact](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48114497247). The artifact upload was verified; its numerical contents were not independently reviewed. Phase 1 complete at the repository CI gate, not a production deployment certification.
 
 **Exit:** tests exercise valid and invalid vectors, zero bins, scale invariance, thresholds and native/API parity; ASan/UBSan pass; regression benchmark records commit and runtime.
 

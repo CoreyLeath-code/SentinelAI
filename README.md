@@ -45,6 +45,21 @@ The Go ingestion service can optionally mirror accepted inference telemetry to A
 
 The versioned evidence measures a portable Python reference of the drift decision rule on seeded 32-bin synthetic histograms—not native C++ execution, HTTP latency, concurrent service load, Firehose/S3 throughput, or production drift-detection accuracy. The benchmark is a repeatable regression signal, not a claim of real-world model quality.
 
+## Ingestion API security
+
+The Compose ingestion service defaults to `INGESTION_AUTH_MODE=required`. Generate a unique secret using `openssl rand -hex 32`, set `INGESTION_BEARER_TOKEN` in the private .env file, then pass that same value in the Authorization header when posting to /log. Missing or invalid configuration returns 503; missing or incorrect credentials return 401. Local mode is an explicit opt-in for isolated loopback development with synthetic data only. Never expose local mode to an untrusted network.
+
+The gateway exposes /log, /health and /ready only; Prometheus scrapes ingestion metrics on the internal network and the NGINX exporter uses the unpublished port 8081. The gateway limits /log to 100 requests/sec per directly connected IP with a burst of 200 (429 on excess); an ingress proxy may aggregate client IPs. Ingestion independently limits request bodies to 1 MiB, rejects trailing JSON and enforces server timeouts. TLS termination, dashboard access controls, production network isolation and separate drift/guard credentials are still pending. Rotate the token by replacing it in deployment configuration and restarting the service; clients must update their credential at the same time.
+
+Example (set the shell variable privately to the same token configured for the service):
+
+```bash
+curl -X POST http://localhost:8080/log \
+  -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"model_id":"demo","latency_ms":120}'
+```
+
 ## Drift input contract
 
 `POST /drift` accepts equal-length nonnegative finite numeric histograms of 1–4096 bins, with positive finite totals. The HTTP body is capped at 1 MiB; each service process allows four simultaneous native evaluations with a 10-second subprocess timeout. Invalid inputs return 422, oversized bodies return 413, unavailable/busy engines return 503, and native timeouts return 504. `/ready` checks the executable is present and executable; `/health` remains liveness. Run `python drift-engine/test_contract.py -v` after installing `drift-engine/requirements.txt` and `httpx`, with a C++17 compiler available. The versioned statistical formula is described below.
@@ -186,6 +201,7 @@ Once running, open:
 
 ```bash
 curl -X POST http://localhost:8080/log \
+  -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"model_id":"demo","model_version":"v1","latency_ms":120,"tokens_in":32,"tokens_out":64,"status":"ok"}'
 ```
@@ -387,15 +403,15 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 
 | Phase | Priority | Status |
 |---|---|---|
-| 1. Drift engine correctness and API contract | P0 | In progress |
-| 2. Secure service boundaries and supply chain | P0 | Planned |
+| 1. Drift engine correctness and API contract | P0 | Complete (CI verified) |
+| 2. Secure service boundaries and supply chain | P0 | In progress |
 | 3. Ingestion, persistence and resilience | P0 | Planned |
 | 4. Operational monitoring and incident management | P1 | Planned |
 | 5. Deployment and recovery | P1 | Planned |
 | 6. Performance and quality evidence | P1 | Planned |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Next priority:** verify Phase 1 v2 statistical contract checks, sanitizer results and commit-linked benchmark evidence, then complete the roadmap checklist before starting Phase 2.
+**Next priority:** Phase 2 — complete drift and LLM guard authentication, dashboard access controls, deployment TLS, threat model and supply-chain gates. See the roadmap for verified Phase 1 evidence.
 
 ---
 
