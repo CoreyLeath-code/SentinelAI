@@ -111,3 +111,66 @@ func TestOutboxWorkerPostgres(t *testing.T) {
 		t.Fatal("worker can read primary telemetry")
 	}
 }
+
+
+type mixedBatchPublisher struct {
+	items []outboxDelivery
+	failAll bool
+}
+
+func (p *mixedBatchPublisher) publishBatch(_ context.Context, items []outboxDelivery) ([]bool,error) {
+	p.items=append([]outboxDelivery(nil),items...)
+	if p.failAll {return nil,errors.New("simulated ambiguous request")}
+	success:=make([]bool,len(items))
+	for i,item:=range items {success[i]=item.eventID=="batch-ci-a"}
+	return success,nil
+}
+
+func TestOutboxBatchPostgres(t *testing.T) {
+	ownerURL,workerURL:=os.Getenv("TEST_OUTBOX_OWNER_URL"),os.Getenv("TEST_OUTBOX_WORKER_URL")
+	if ownerURL=="" && workerURL=="" {t.Skip("requires disposable PostgreSQL integration database")}
+	if ownerURL=="" || workerURL=="" {t.Fatal("both disposable database URLs required")}
+	ctx,cancel:=context.WithTimeout(context.Background(),40*time.Second)
+	defer cancel()
+	owner,err:=sql.Open("postgres",ownerURL)
+	if err!=nil {t.Fatal(err)}
+	defer owner.Close()
+	worker,err:=sql.Open("postgres",workerURL)
+	if err!=nil {t.Fatal(err)}
+	defer worker.Close()
+	exec:=func(query string,args ...any) {
+		t.Helper()
+		if _,err:=owner.ExecContext(ctx,query,args...);err!=nil {t.Fatal(err)}
+	}
+	var count int
+	if err=owner.QueryRowContext(ctx,"SELECT count(*) FROM public.firehose_outbox").Scan(&count);err!=nil || count!=0 {t.Fatal("expected empty disposable outbox",count,err)}
+	for _,id:=range []string{"batch-ci-a","batch-ci-b","batch-ci-c","batch-ci-d"} {
+		exec("INSERT INTO public.inference_logs(model_id,event_id,payload_sha256) VALUES ('ci',$1,'test')",id)
+		exec("INSERT INTO public.firehose_outbox(event_id,payload) VALUES ($1,$2)",id,make([]byte,maxFirehoseRecordBytes))
+	}
+	exec("UPDATE public.firehose_outbox_budget SET pending_count=4,pending_bytes=$1 WHERE singleton",4*maxFirehoseRecordBytes)
+	// Four max-size records must be split into a batch of three and one.
+	first,err:=claimOutboxBatch(ctx,worker)
+	if err!=nil || len(first)!=3 {t.Fatalf("first claim: %d %v",len(first),err)}
+	second,err:=claimOutboxBatch(ctx,worker)
+	if err!=nil || len(second)!=1 {t.Fatalf("second claim: %d %v",len(second),err)}
+	seen:=map[string]bool{}
+	for _,item:=range append(first,second...) {
+		if seen[item.eventID] {t.Fatal("duplicate lease")}
+		seen[item.eventID]=true
+	}
+	exec("UPDATE public.firehose_outbox SET lease_until=now()-interval '1 second'")
+	// Mixed response acknowledges just the successful member.
+	p:=&mixedBatchPublisher{}
+	if worked,err:=deliverBatch(ctx,worker,p);!worked || err!=nil {t.Fatal("mixed batch failed",err)}
+	if len(p.items)!=3 {t.Fatal("expected three members")}
+	var pending int
+	var bytes int64
+	if err=owner.QueryRowContext(ctx,"SELECT pending_count,pending_bytes FROM public.firehose_outbox_budget").Scan(&pending,&bytes);err!=nil || pending!=3 || bytes!=3*maxFirehoseRecordBytes {t.Fatal("incorrect mixed settlement",pending,bytes,err)}
+	if err=owner.QueryRowContext(ctx,"SELECT count(*) FROM public.firehose_outbox WHERE event_id='batch-ci-a'").Scan(&count);err!=nil || count!=0 {t.Fatal("successful row retained",err)}
+	exec("UPDATE public.firehose_outbox SET next_attempt_at=now()")
+	p.failAll=true
+	if worked,err:=deliverBatch(ctx,worker,p);!worked || err!=nil {t.Fatal("ambiguous batch not rescheduled",err)}
+	if err=owner.QueryRowContext(ctx,"SELECT pending_count,pending_bytes FROM public.firehose_outbox_budget").Scan(&pending,&bytes);err!=nil || pending!=3 || bytes!=3*maxFirehoseRecordBytes {t.Fatal("ambiguous result removed rows",err)}
+	if err=owner.QueryRowContext(ctx,"SELECT count(*) FROM public.firehose_outbox WHERE lease_token IS NULL AND next_attempt_at>now()").Scan(&count);err!=nil || count!=3 {t.Fatal("retry schedule missing",count,err)}
+}

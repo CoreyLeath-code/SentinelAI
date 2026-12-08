@@ -135,9 +135,9 @@ func deliverOne(ctx context.Context,database *sql.DB,publisher outboxPublisher) 
 	return true,completeOutbox(finishCtx,database,item)
 }
 
-func runOutboxLoop(ctx context.Context,database *sql.DB,publisher outboxPublisher) {
+func runOutboxLoop(ctx context.Context,database *sql.DB,publisher batchPublisher) {
 	for ctx.Err()==nil {
-		worked,err:=deliverOne(ctx,database,publisher)
+		worked,err:=deliverBatch(ctx,database,publisher)
 		if err!=nil {
 			log.Print("outbox database operation failed; retrying after poll interval")
 		}
@@ -184,7 +184,7 @@ func runOutboxWorker(ctx context.Context) error {
 		return err
 	}
 	log.Print("durable Firehose outbox worker started")
-	runOutboxLoop(ctx,database,&firehosePublisher{client:firehose.NewFromConfig(cfg),streamName:stream})
+	runOutboxLoop(ctx,database,&outboxBatchPublisher{client:firehose.NewFromConfig(cfg),streamName:stream})
 	log.Print("durable Firehose outbox worker stopped")
 	return nil
 }

@@ -102,8 +102,9 @@ jobs:
         working-directory: ingestion-service
         shell: bash
         run: |
-          go test -race -count=1 -v -run '^TestOutboxWorkerPostgres$' . | tee worker-contract.log
+          go test -race -count=1 -v -run '^TestOutbox(Worker|Batch)Postgres$' . | tee worker-contract.log
           grep -F -- '--- PASS: TestOutboxWorkerPostgres ' worker-contract.log
+          grep -F -- '--- PASS: TestOutboxBatchPostgres ' worker-contract.log
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
