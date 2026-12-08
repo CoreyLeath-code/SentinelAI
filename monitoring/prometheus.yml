@@ -6,6 +6,7 @@ rule_files:
   - /etc/prometheus/outbox.rules.yml
   - /etc/prometheus/incident-notification.rules.yml
   - /etc/prometheus/service.rules.yml
+  - /etc/prometheus/slo.rules.yml
 
 scrape_configs:
   - job_name: 'ingestion-service'
