@@ -74,17 +74,20 @@ class ServiceAuth:
         if mode == "local":
             await self.app(scope, receive, send)
             return
-        if (mode != "required" or not 32 <= len(token) <= 512
-                or not token.isascii() or any(c.isspace() or not c.isprintable() for c in token)):
+        valid_length = 32 <= len(token) <= 512
+        valid_characters = token.isascii() and all(c.isprintable() and not c.isspace() for c in token)
+        if mode != "required" or not valid_length or not valid_characters:
             await JSONResponse({"detail": "service authentication unavailable"}, status_code=503)(
                 scope, receive, send
             )
             return
         headers = [value for name, value in scope["headers"] if name.lower() == b"authorization"]
         scheme, separator, supplied = headers[0].partition(b" ") if len(headers) == 1 else (b"", b"", b"")
-        if (not separator or scheme.lower() != b"bearer" or len(supplied) > 512
-                or not hmac.compare_digest(hashlib.sha256(supplied).digest(),
-                                           hashlib.sha256(token.encode("ascii")).digest())):
+        valid_header = bool(separator) and scheme.lower() == b"bearer" and len(supplied) <= 512
+        valid_token = valid_header and hmac.compare_digest(
+            hashlib.sha256(supplied).digest(), hashlib.sha256(token.encode("ascii")).digest()
+        )
+        if not valid_token:
             await JSONResponse({"detail": "unauthorized"}, status_code=401,
                                headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})(
                 scope, receive, send
