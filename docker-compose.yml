@@ -22,6 +22,15 @@ services:
   # ── Ingestion service (Go) ───────────────────────────────────────────────
   ingestion-service:
     build: ./ingestion-service
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    mem_limit: 512m
+    pids_limit: 128
     restart: unless-stopped
     environment:
       INGESTION_AUTH_MODE: ${INGESTION_AUTH_MODE:-required}
@@ -71,21 +80,25 @@ services:
   # ── Drift engine (C++ + Python HTTP wrapper) ─────────────────────────────
   drift-engine:
     build: ./drift-engine
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    mem_limit: 512m
+    pids_limit: 128
     restart: unless-stopped
     environment:
       DRIFT_AUTH_MODE: ${DRIFT_AUTH_MODE:-required}
       DRIFT_BEARER_TOKEN: ${DRIFT_BEARER_TOKEN:-}
       DRIFT_PSI_THRESHOLD: ${DRIFT_PSI_THRESHOLD:-0.20}
       DRIFT_KS_THRESHOLD: ${DRIFT_KS_THRESHOLD:-0.10}
-      WAREHOUSE_MODE: ${WAREHOUSE_MODE:-postgres}
-      DATABASE_URL:   ${DATABASE_URL:?Set DATABASE_URL in .env}
     ports:
       - "${SENTINELAI_BIND_ADDRESS:-127.0.0.1}:7070:7070"
-    depends_on:
-      postgres:
-        condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:7070/health')\""]
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:7070/ready')\""]
       interval: 15s
       timeout: 5s
       retries: 5
@@ -93,6 +106,15 @@ services:
   # ── LLM Guard (Python / Ollama-optional) ─────────────────────────────────
   llm-guard:
     build: ./llm-guard
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    mem_limit: 768m
+    pids_limit: 128
     restart: unless-stopped
     environment:
       GUARD_AUTH_MODE: ${GUARD_AUTH_MODE:-required}
@@ -115,6 +137,15 @@ services:
   # ── Streamlit dashboard ──────────────────────────────────────────────────
   streamlit-dashboard:
     build: ./streamlit-dashboard
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+    mem_limit: 1g
+    pids_limit: 256
     restart: unless-stopped
     environment:
       WAREHOUSE_MODE:   ${WAREHOUSE_MODE:-postgres}
@@ -158,6 +189,8 @@ services:
     image: grafana/grafana:10.4.2
     restart: unless-stopped
     environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
       GF_SECURITY_ADMIN_PASSWORD: ${GF_ADMIN_PASSWORD:?Set GF_ADMIN_PASSWORD in .env}
     volumes:
       - grafana-data:/var/lib/grafana
