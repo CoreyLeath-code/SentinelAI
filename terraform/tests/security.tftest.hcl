@@ -125,7 +125,7 @@ run "irsa_exact_subject" {
   }
 
   assert {
-    condition     = one(jsondecode(aws_iam_role.outbox_irsa[0].assume_role_policy).Statement).Condition.StringEquals == tomap({ "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:aud" = "sts.amazonaws.com", "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:sub" = "system:serviceaccount:sentinel-delivery:sentinel-outbox-worker" })
+    condition     = tomap(one(jsondecode(aws_iam_role.outbox_irsa[0].assume_role_policy).Statement).Condition.StringEquals) == tomap({ "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:aud" = "sts.amazonaws.com", "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:sub" = "system:serviceaccount:sentinel-delivery:sentinel-outbox-worker" })
     error_message = "IRSA trust must match exact audience and service account, without wildcard."
   }
 
