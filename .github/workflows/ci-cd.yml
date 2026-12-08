@@ -648,3 +648,54 @@ jobs:
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
+
+  alert-delivery:
+    name: Alertmanager local notification and recovery contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      POSTGRES_PASSWORD: ci-only-alert-unused
+      DATABASE_URL: postgres://sentinel:ci-only-alert-unused@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      COMPOSE_FILE: docker-compose.yml:docker-compose.alerting.yml:monitoring/alerting-ci.yml
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify receiver bounds and duplicate suppression
+        run: python3 monitoring/test_alert_sink.py
+      - name: Validate notification configuration
+        run: |
+          docker run --rm --network none -v "$PWD/monitoring:/etc/alertmanager:ro" --entrypoint /bin/amtool prom/alertmanager:v0.28.1 check-config /etc/alertmanager/alertmanager.yml
+          docker run --rm --network none -v "$PWD/monitoring:/etc/prometheus:ro" --entrypoint /bin/promtool prom/prometheus:v2.52.0 check config /etc/prometheus/prometheus.alerting.yml
+      - name: Start private notification path with disposable metric fixture
+        run: |
+          docker compose up -d prometheus alertmanager alert-sink alert-fixture
+          test -z "$(docker port "$(docker compose ps -q alertmanager)")"
+          test -z "$(docker port "$(docker compose ps -q alert-sink)")"
+      - name: Verify actual firing, HTTP 503 retry and resolved webhook
+        shell: bash
+        run: |
+          stats() {
+            docker compose exec -T alert-sink python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8080/stats",timeout=3).read().decode())'
+          }
+          wait_for() {
+            for attempt in $(seq 1 100); do
+              if stats | python3 -c "$1"; then return 0; fi
+              sleep 2
+            done
+            echo "Notification acceptance deadline exceeded" >&2
+            return 1
+          }
+          wait_for 'import json,sys; s=json.load(sys.stdin); assert s["firing"]==1 and s["failures"]==1 and s["resolved"]==0 and s["requests"]>=2'
+          echo "Firing webhook retried and accepted"
+          docker compose exec -T alert-fixture sh -c 'printf 0 > /tmp/alert-fixture-value'
+          wait_for 'import json,sys; s=json.load(sys.stdin); assert s["firing"]==1 and s["resolved"]==1 and s["failures"]==1'
+          echo "Resolved webhook accepted"
+          stats
+      - name: Collect notification diagnostics
+        if: failure()
+        run: docker compose logs --no-color --tail=100 prometheus alertmanager alert-sink alert-fixture
+      - name: Remove disposable services and state
+        if: always()
+        run: docker compose down --volumes
