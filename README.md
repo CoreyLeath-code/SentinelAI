@@ -68,6 +68,10 @@ LLM Guard bounds request bodies to 128 KiB, log_data to 16,000 characters, and c
 
 Health probes and metrics remain accessible inside the trusted local network (and on explicitly published loopback ports). TLS termination, authenticated dashboard access, production network isolation, model output and privacy review, and distributed rate limits are not established by these service changes. Rotate credentials independently by restarting the relevant service and updating authorized clients. See [service threat model](docs/service-threat-model.md).
 
+## Dashboard security
+
+The Streamlit dashboard now uses an authenticated NGINX gateway on loopback port 8501, with no direct host port for the backend. Configure a bcrypt htpasswd file before access; for nonlocal traffic use the optional TLS overlay and a trusted certificate. Follow the [dashboard security guide](docs/dashboard-security.md) for setup, rotation and limitations. The local Compose network remains trusted; the dashboard uses read-only SQL sessions but a dedicated least-privilege database role is still required for production.
+
 ## Drift input contract
 
 `POST /drift` accepts equal-length nonnegative finite numeric histograms of 1–4096 bins, with positive finite totals. The HTTP body is capped at 1 MiB; each service process allows four simultaneous native evaluations with a 10-second subprocess timeout. Invalid inputs return 422, oversized bodies return 413, unavailable/busy engines return 503, and native timeouts return 504. `/ready` checks the executable is present and executable; `/health` remains liveness. Run `python drift-engine/test_contract.py -v` after installing `drift-engine/requirements.txt` and `httpx`, with a C++17 compiler available. The versioned statistical formula is described below.
@@ -421,7 +425,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 | 6. Performance and quality evidence | P1 | Planned |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Next priority:** Phase 2 — verify drift and LLM Guard authentication, then secure dashboard access, deployment TLS, network isolation and supply-chain gates. See the roadmap for verified Phase 1 evidence.
+**Next priority:** Phase 2 — verify dashboard gateway authentication and TLS smoke tests; then complete network isolation, remaining service TLS and supply-chain gates. See the roadmap for verified Phase 1 evidence.
 
 ---
 

@@ -1,0 +1,8 @@
+# Optional TLS dashboard overlay. Requires a trusted certificate and private key.
+# docker compose -f docker-compose.yml -f docker-compose.dashboard-tls.yml up -d
+services:
+  dashboard-gateway:
+    volumes:
+      - ./nginx/dashboard-tls.conf:/etc/nginx/nginx.conf:ro
+    ports: !override
+      - "${DASHBOARD_TLS_BIND_ADDRESS:-127.0.0.1}:8501:8501"
