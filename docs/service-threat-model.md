@@ -32,3 +32,5 @@ The optional [API HTTPS overlay](api-tls.md) forces required bearer auth, expose
 The optional [PostgreSQL TLS overlay](postgres-tls.md) layers verified TLS and SCRAM-only TCP access over the dedicated warehouse roles. Container-local socket administration remains trusted; Docker access, CA rotation and production rollout require separate controls.
 
 The optional [segmented deployment overlay](network-segmentation.md) separates per-service warehouse networks and application/monitoring planes, removes public Prometheus access, and disables Firehose in the isolated reference profile. Multi-homed gateway, dashboard and monitoring workloads remain trusted; internal HTTP and per-port network policies remain outstanding.
+
+The [Guard privacy contract](guard-privacy.md) minimizes outgoing telemetry to fixed signal labels, rejects redirects and malformed/oversized responses, and sanitizes persistence errors. Model output filtering is best-effort; trusted upstream configuration, hard deadlines, real-model evaluation and production privacy review remain separate controls.

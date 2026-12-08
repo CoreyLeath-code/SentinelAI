@@ -472,3 +472,7 @@ Combine the least-privilege warehouse overlay with the optional [PostgreSQL TLS 
 ### Segmented secure reference deployment
 
 Apply the [network segmentation overlay](docs/network-segmentation.md) after the database roles and TLS overlays to separate warehouse connections, application planes and private monitoring. This isolated profile disables external Firehose delivery; production egress requires separate review.
+
+### LLM Guard privacy
+
+The Guard sends only allowlisted coarse incident signals to Ollama instead of raw telemetry. See [Guard privacy and advisory summaries](docs/guard-privacy.md) for bounded response behavior, output filtering and limitations.
