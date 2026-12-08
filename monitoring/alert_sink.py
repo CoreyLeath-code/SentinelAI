@@ -1,8 +1,10 @@
 """Private, bounded local demonstration receiver; never forwards alert payloads."""
 import hashlib
+import ipaddress
 import json
 import os
 import re
+import socket
 from collections import OrderedDict
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -127,7 +129,14 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(200, {"status": "accepted"})
 
 
+def bind_address(host):
+    address = ipaddress.ip_address(socket.gethostbyname(host))
+    if not (address.is_loopback or address.is_private) or address.is_unspecified or address.is_multicast or address.is_link_local or address.is_reserved:
+        raise ValueError("receiver requires an explicit private IPv4 address")
+    return str(address)
+
+
 if __name__ == "__main__":
-    Receiver(("0.0.0.0", 8080), NotificationState(
+    Receiver((bind_address(os.getenv("ALERT_SINK_BIND_HOST", "127.0.0.1")), 8080), NotificationState(
         fail_first=os.getenv("ALERT_SINK_FAIL_FIRST", "false") == "true"
     )).serve_forever()
