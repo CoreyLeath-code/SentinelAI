@@ -1,15 +1,13 @@
 """Validate provisioned Grafana dashboard and query its real Prometheus datasource."""
 import base64
+import http.client
 import json
 import os
 import time
 import unittest
-import urllib.error
 import urllib.parse
-import urllib.request
 from pathlib import Path
 
-BASE = "http://127.0.0.1:3000"
 UID = "sentinel-reliability-v1"
 SOURCE = Path("monitoring/grafana/provisioning/dashboards/reliability.json")
 
@@ -19,24 +17,46 @@ def get(path, authenticated=True):
     if authenticated:
         credential = "admin:" + os.environ["GF_ADMIN_PASSWORD"]
         headers["Authorization"] = "Basic " + base64.b64encode(credential.encode()).decode()
-    with urllib.request.urlopen(urllib.request.Request(BASE + path, headers=headers), timeout=15) as response:
-        return json.load(response)
+    # Fixed loopback origin, origin-form paths only, no automatic redirects.
+    parsed = urllib.parse.urlsplit(path)
+    if parsed.scheme or parsed.netloc or parsed.fragment or not path.startswith("/") or path.startswith("//"):
+        raise ValueError("expected a local API path")
+    connection = http.client.HTTPConnection("127.0.0.1", 3000, timeout=15)
+    try:
+        connection.request("GET", path, headers=headers)
+        with connection.getresponse() as response:
+            if response.status != 200:
+                raise GrafanaResponseError(response.status)
+            return json.load(response)
+    finally:
+        connection.close()
+
+
+class GrafanaResponseError(Exception):
+    def __init__(self, status):
+        super().__init__(f"Grafana returned HTTP {status}")
+        self.status = status
 
 
 class ReliabilityDashboardContract(unittest.TestCase):
+    def test_reject_nonlocal_request_targets(self):
+        for path in ("https://example.invalid/api", "file:///etc/passwd", "//example.invalid/api", "relative"):
+            with self.assertRaises(ValueError):
+                get(path, authenticated=False)
+
     def test_provisioned_dashboard_and_queries(self):
         for _ in range(60):
             try:
                 provisioned = get("/api/dashboards/uid/" + UID)
                 break
-            except (OSError, urllib.error.URLError):
+            except (OSError, http.client.HTTPException, GrafanaResponseError):
                 time.sleep(2)
         else:
             self.fail("Grafana dashboard not provisioned")
 
-        with self.assertRaises(urllib.error.HTTPError) as denied:
+        with self.assertRaises(GrafanaResponseError) as denied:
             get("/api/dashboards/uid/" + UID, authenticated=False)
-        self.assertEqual(denied.exception.code, 401)
+        self.assertEqual(denied.exception.status, 401)
         self.assertTrue(provisioned["meta"]["provisioned"])
         dashboard = provisioned["dashboard"]
         self.assertEqual(dashboard["uid"], UID)
