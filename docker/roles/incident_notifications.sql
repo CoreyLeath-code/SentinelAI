@@ -1,4 +1,4 @@
--- Dedicated notification roles, provision as owner after migration 011.
+-- Dedicated notification roles, provision as owner after migration 012.
 \set ON_ERROR_STOP on
 \getenv worker_password INCIDENT_NOTIFICATION_WORKER_PASSWORD
 \getenv receiver_password INCIDENT_NOTIFICATION_RECEIVER_PASSWORD
@@ -31,4 +31,5 @@ REVOKE ALL ON FUNCTION public.claim_incident_notification(uuid),public.settle_in
     FROM sentinel_notification_worker,sentinel_notification_receiver;
 GRANT EXECUTE ON FUNCTION public.claim_incident_notification(uuid),public.settle_incident_notification(bigint,uuid,boolean) TO sentinel_notification_worker;
 GRANT EXECUTE ON FUNCTION public.receive_incident_notification(bigint) TO sentinel_notification_receiver;
+GRANT EXECUTE ON FUNCTION public.incident_notification_health() TO sentinel_notification_receiver;
 COMMIT;
