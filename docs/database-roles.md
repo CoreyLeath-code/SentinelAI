@@ -19,3 +19,5 @@ No application role owns the schema or has superuser, role creation, database cr
 For rotation, stop affected applications, change the corresponding secret in .env, run the provisioner again with the overlay, then recreate affected services. Verify readiness and application behavior. Do not run down --volumes on an existing warehouse. The overlay is for a trusted local Docker network and uses sslmode=disable; database TLS, secret manager integration, broader network segmentation and production deployment verification remain outstanding. Base Compose without the overlay retains legacy shared credentials for compatibility; it is not the least-privilege configuration.
 
 For encrypted database transport, apply the [PostgreSQL TLS overlay](postgres-tls.md) after this overlay. The base database-role configuration still uses plaintext on the trusted development network.
+
+For migration 002 and later, the ingestion role also receives narrow SELECT access to event_id and payload_sha256 to verify retry identity; it still cannot read raw telemetry. Apply the [event identity migration](event-identity.md) before reprovisioning roles on an existing volume.
