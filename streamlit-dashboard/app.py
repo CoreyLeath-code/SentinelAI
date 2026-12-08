@@ -2,7 +2,7 @@
 SentinelAI — Streamlit control plane dashboard.
 
 Reads data from Postgres (when WAREHOUSE_MODE=postgres) or shows
-demo data when the database is unavailable.
+empty-state messages when the database is unavailable.
 """
 import os
 import time
@@ -38,6 +38,7 @@ def get_connection():
         return None
     try:
         conn = psycopg2.connect(DATABASE_URL, connect_timeout=5)
+        conn.set_session(readonly=True, autocommit=True)
         return conn
     except Exception:
         return None
@@ -48,15 +49,14 @@ def query_df(sql: str, params=None) -> pd.DataFrame:
     if conn is None:
         return pd.DataFrame()
     try:
-        conn.autocommit = True
         with conn.cursor(cursor_factory=psycopg2.extras.DictCursor) as cur:
             cur.execute(sql, params)
             rows = cur.fetchall()
             if not rows:
                 return pd.DataFrame()
             return pd.DataFrame(rows, columns=[d[0] for d in cur.description])
-    except Exception as exc:
-        st.warning(f"Query error: {exc}")
+    except Exception:
+        st.warning("Warehouse query unavailable. Contact the operator.")
         return pd.DataFrame()
 
 
@@ -116,7 +116,7 @@ with tab2:
         "FROM drift_scores ORDER BY computed_at DESC LIMIT 200"
     )
     if df.empty:
-        st.info("No drift scores yet. POST to `/drift` on the drift-engine service.")
+        st.info("No stored drift scores yet. The drift API computes scores; persistence is a separate roadmap item.")
         st.code(
             'curl -X POST http://localhost:7070/drift \\\n'
             '  -H "Content-Type: application/json" \\\n'
@@ -158,7 +158,7 @@ with tab4:
     cols = st.columns(len(services))
     for col, (name, url) in zip(cols, services.items()):
         try:
-            r = req.get(url, timeout=3)
+            r = req.get(url, timeout=3, allow_redirects=False)
             status = "🟢 Healthy" if r.status_code == 200 else f"🔴 {r.status_code}"
         except Exception:
             status = "🔴 Unreachable"
