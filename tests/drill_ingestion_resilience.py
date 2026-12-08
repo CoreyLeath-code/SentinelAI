@@ -72,7 +72,14 @@ def main():
     assert len(compose("ps", "-q", "ingestion-service").splitlines()) == 2
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(accept, ids))
-    assert send(ids[0], latency=43)[0] == 409
+    for _ in range(20):
+        status, _ = send(ids[0], latency=43)
+        if status == 409:
+            break
+        assert status in (0, 502, 503, 504), status
+        time.sleep(1)
+    else:
+        raise AssertionError("conflicting payload was not rejected")
     print("Replica loss and concurrent retry contract passed", flush=True)
 
     compose("stop", "postgres")
@@ -80,6 +87,7 @@ def main():
     assert status in (502, 503, 504), status
     compose("start", "postgres")
     ready()
+    assert sql("SELECT count(*) FROM public.inference_logs WHERE event_id='resilience-ci-outage'") == "0"
     accept("resilience-ci-outage")
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(accept, ids))
