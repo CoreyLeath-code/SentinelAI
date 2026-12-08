@@ -402,6 +402,17 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 func main() {
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || os.Args[1] != "outbox-worker" {
+			log.Fatal("unknown command")
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runOutboxWorker(ctx); err != nil {
+			log.Fatal("outbox worker startup failed")
+		}
+		return
+	}
 	var captureErr error
 	outboxCapture, captureErr = configuredOutboxCapture()
 	if captureErr != nil {
