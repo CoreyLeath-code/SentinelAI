@@ -155,12 +155,17 @@ services:
       LLM_GUARD_URL:    ${LLM_GUARD_URL:-http://llm-guard:8000}
     expose:
       - "8501"
+    networks:
+      - default
+      - dashboard-edge
     depends_on:
       postgres:
         condition: service_healthy
 
   # Browser access must pass the authenticated gateway; no direct host port.
   dashboard-gateway:
+    networks:
+      - dashboard-edge
     image: nginx:1.27.5-alpine
     restart: unless-stopped
     ports:
@@ -199,6 +204,9 @@ services:
       - "${SENTINELAI_BIND_ADDRESS:-127.0.0.1}:3000:3000"
     depends_on:
       - prometheus
+
+networks:
+  dashboard-edge:
 
 volumes:
   pgdata:
