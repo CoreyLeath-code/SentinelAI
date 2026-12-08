@@ -637,6 +637,8 @@ jobs:
           docker compose exec -T -e DRIFT_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/drift.sql
       - name: Verify versioned drift persistence and immutable baseline contract
         run: python drift-engine/test_persistence.py
+      - name: Verify automated incident correlation and severity contract
+        run: python drift-engine/test_incidents.py
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
