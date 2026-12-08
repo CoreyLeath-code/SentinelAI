@@ -560,3 +560,52 @@ jobs:
           rm -f nginx/api-tls/tls.key nginx/api-tls/tls.crt nginx/dashboard-auth/htpasswd nginx/dashboard-auth/tls.key nginx/dashboard-auth/tls.crt
           rm -f docker/postgres-tls/server/server.key docker/postgres-tls/server/server.crt docker/postgres-tls/ca/ca.crt docker/postgres-tls/ca/ca.srl docker/postgres-tls/ca/untrusted.crt
           rm -f "$RUNNER_TEMP/db-ca.key" "$RUNNER_TEMP/db.csr" "$RUNNER_TEMP/db.ext" "$RUNNER_TEMP/untrusted.key"
+
+  integrated-ingestion-resilience:
+    name: Integrated ingestion and durable delivery resilience
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: ci-only-resilience-admin
+      DATABASE_URL: postgres://sentinel:ci-only-resilience-admin@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_AUTH_MODE: required
+      INGESTION_BEARER_TOKEN: ci-only-resilience-ingestion-token-123456
+      INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
+      GUARD_DB_PASSWORD: "b2222222222222222222222222222222"
+      DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
+      FIREHOSE_ENABLED: "false"
+      FIREHOSE_OUTBOX_CAPTURE: "true"
+      OUTBOX_WORKER_DB_PASSWORD: ci-only-resilience-worker-password
+      TEST_OUTBOX_OWNER_URL: postgres://sentinel:ci-only-resilience-admin@127.0.0.1:5432/sentinel?sslmode=disable
+      TEST_OUTBOX_WORKER_URL: postgres://sentinel_outbox_worker:ci-only-resilience-worker-password@127.0.0.1:5432/sentinel?sslmode=disable
+      TEST_INTEGRATED_RESILIENCE: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: "1.26.10"
+          cache-dependency-path: ingestion-service/go.sum
+      - name: Start isolated disposable warehouse and three restricted ingestion replicas
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up -d --wait postgres
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml exec -T -e OUTBOX_WORKER_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/outbox_worker.sql
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up --build --wait --wait-timeout 180 --scale ingestion-service=3 ingestion-load-balancer
+      - name: Inject replica and database outages through real HTTP requests
+        run: python3 tests/drill_ingestion_resilience.py
+      - name: Verify worker crash, simulated throttle and partial delivery recovery
+        working-directory: ingestion-service
+        shell: bash
+        run: |
+          go test -race -count=1 -v -run '^TestIntegratedIngestionResilience$' . | tee resilience-contract.log
+          grep -F -- '--- PASS: TestIntegratedIngestionResilience ' resilience-contract.log
+      - name: Capture diagnostics on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml ps -a
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml logs --no-color --tail=100 ingestion-service ingestion-load-balancer
+      - name: Clean up disposable resources
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes

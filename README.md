@@ -504,3 +504,7 @@ Migration 006 retains metadata-only recovery history after outbox settlement. Ex
 ### Outbox observability
 
 The reference Prometheus deployment monitors aggregate outbox capacity, dead letters, retries, lease expiry and ledger consistency when durable capture is enabled. See [outbox monitoring and response](docs/outbox-monitoring.md).
+
+### Integrated resilience drill
+
+The dedicated reference CI job exercises authenticated writes, abrupt replica loss, warehouse outage/recovery and fake Firehose batch retry using real persisted events. See [acceptance contract and limits](docs/ingestion-resilience-drill.md).
