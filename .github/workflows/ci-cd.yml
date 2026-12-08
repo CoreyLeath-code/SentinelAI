@@ -222,6 +222,7 @@ jobs:
       POSTGRES_PASSWORD: ci-only-local-admin-password
       DATABASE_URL: postgres://sentinel:ci-only-local-admin-password@postgres:5432/sentinel?sslmode=disable
       GF_ADMIN_PASSWORD: ci-only-not-used
+      FIREHOSE_OUTBOX_CAPTURE: "true"
       INGESTION_AUTH_MODE: required
       INGESTION_BEARER_TOKEN: "ci-ingestion-only-token-000000000000"
       INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
@@ -312,6 +313,22 @@ jobs:
           done
           curl --max-time 5 --fail --silent http://localhost:8080/ready
           docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE event_id='ci-stable-event'" | grep -qx 1
+      - name: Verify atomic capture, persisted payload and capacity rollback
+        run: |
+          sql() {
+            docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "$1"
+          }
+          test "$(sql "SELECT count(*) FROM firehose_outbox WHERE event_id='ci-stable-event'")" = 1
+          test "$(sql "SELECT convert_from(payload,'UTF8')::jsonb->>'event_id' FROM firehose_outbox WHERE event_id='ci-stable-event'")" = ci-stable-event
+          test "$(sql "SELECT pending_count=(SELECT count(*) FROM firehose_outbox) AND pending_bytes=(SELECT coalesce(sum(octet_length(payload)),0) FROM firehose_outbox) FROM firehose_outbox_budget")" = t
+          sql "UPDATE firehose_outbox_budget SET pending_count=10000"
+          test "$(curl --max-time 12 --silent --show-error -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"capacity-test","event_id":"ci-capacity-reject"}' http://localhost:8080/log)" = 503
+          test "$(sql "SELECT count(*) FROM inference_logs WHERE event_id='ci-capacity-reject'")" = 0
+          test "$(sql "SELECT count(*) FROM firehose_outbox WHERE event_id='ci-capacity-reject'")" = 0
+          sql "UPDATE firehose_outbox_budget SET pending_count=(SELECT count(*) FROM firehose_outbox)"
+          test "$(curl --max-time 12 --silent --show-error -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"capacity-test","event_id":"ci-capacity-reject"}' http://localhost:8080/log)" = 202
+          test "$(sql "SELECT count(*) FROM firehose_outbox WHERE event_id='ci-capacity-reject'")" = 1
+          test "$(sql "SELECT pending_count=(SELECT count(*) FROM firehose_outbox) AND pending_bytes=(SELECT coalesce(sum(octet_length(payload)),0) FROM firehose_outbox) FROM firehose_outbox_budget")" = t
       - name: Clean up
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
