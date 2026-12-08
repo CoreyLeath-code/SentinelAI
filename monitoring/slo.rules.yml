@@ -1,0 +1,65 @@
+groups:
+  - name: sentinel-slo-burn
+    interval: 1m
+    rules:
+      - record: sentinel:slo_eligible_requests:increase5m
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"2..|5.."}[5m]))
+      - record: sentinel:slo_failed_requests:increase5m
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"5.."}[5m])) or (0 * sentinel:slo_eligible_requests:increase5m)
+      - record: sentinel:slo_availability_burn:ratio5m
+        expr: ((sentinel:slo_failed_requests:increase5m / sentinel:slo_eligible_requests:increase5m) / 0.001) and (sentinel:slo_eligible_requests:increase5m > 0)
+      - record: sentinel:slo_eligible_requests:increase30m
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"2..|5.."}[30m]))
+      - record: sentinel:slo_failed_requests:increase30m
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"5.."}[30m])) or (0 * sentinel:slo_eligible_requests:increase30m)
+      - record: sentinel:slo_availability_burn:ratio30m
+        expr: ((sentinel:slo_failed_requests:increase30m / sentinel:slo_eligible_requests:increase30m) / 0.001) and (sentinel:slo_eligible_requests:increase30m > 0)
+      - record: sentinel:slo_eligible_requests:increase1h
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"2..|5.."}[1h]))
+      - record: sentinel:slo_failed_requests:increase1h
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"5.."}[1h])) or (0 * sentinel:slo_eligible_requests:increase1h)
+      - record: sentinel:slo_availability_burn:ratio1h
+        expr: ((sentinel:slo_failed_requests:increase1h / sentinel:slo_eligible_requests:increase1h) / 0.001) and (sentinel:slo_eligible_requests:increase1h > 0)
+      - record: sentinel:slo_eligible_requests:increase6h
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"2..|5.."}[6h]))
+      - record: sentinel:slo_failed_requests:increase6h
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"5.."}[6h])) or (0 * sentinel:slo_eligible_requests:increase6h)
+      - record: sentinel:slo_availability_burn:ratio6h
+        expr: ((sentinel:slo_failed_requests:increase6h / sentinel:slo_eligible_requests:increase6h) / 0.001) and (sentinel:slo_eligible_requests:increase6h > 0)
+      - alert: SentinelAvailabilityBudgetFastBurn
+        expr: (sentinel:slo_availability_burn:ratio1h > 14.4) and (sentinel:slo_availability_burn:ratio5m > 14.4) and (sentinel:slo_eligible_requests:increase1h >= 100) and (sentinel:slo_eligible_requests:increase5m >= 20)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Availability error budget burning rapidly"
+      - alert: SentinelAvailabilityBudgetSlowBurn
+        expr: (sentinel:slo_availability_burn:ratio6h > 6) and (sentinel:slo_availability_burn:ratio30m > 6) and (sentinel:slo_eligible_requests:increase6h >= 300) and (sentinel:slo_eligible_requests:increase30m >= 50)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Availability error budget burning persistently"
+  - name: sentinel-slo-monthly
+    interval: 5m
+    rules:
+      - record: sentinel:slo_eligible_requests:increase30d
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"2..|5.."}[30d]))
+      - record: sentinel:slo_failed_requests:increase30d
+        expr: sum by(job) (increase({__name__=~"ingestion_http_requests_total|drift_http_requests_total|llm_guard_http_requests_total",job=~"ingestion-service|drift-engine|llm-guard",code=~"5.."}[30d])) or (0 * sentinel:slo_eligible_requests:increase30d)
+      - record: sentinel:slo_availability:ratio30d
+        expr: (1 - sentinel:slo_failed_requests:increase30d / sentinel:slo_eligible_requests:increase30d) and (sentinel:slo_eligible_requests:increase30d > 0)
+      - record: sentinel:slo_availability_budget_remaining:ratio30d
+        expr: (1 - (sentinel:slo_failed_requests:increase30d / sentinel:slo_eligible_requests:increase30d) / 0.001) and (sentinel:slo_eligible_requests:increase30d > 0)
+      - record: sentinel:slo_latency_observations:increase30d
+        expr: sum by(job) (increase({__name__=~"ingestion_http_request_seconds_count|drift_http_request_seconds_count|llm_guard_http_request_seconds_count",job=~"ingestion-service|drift-engine|llm-guard"}[30d]))
+      - record: sentinel:slo_latency_good:increase30d
+        expr: sum by(job) (increase(ingestion_http_request_seconds_bucket{job="ingestion-service",le="0.5"}[30d]) or increase(drift_http_request_seconds_bucket{job="drift-engine",le="2.0"}[30d]) or increase(drift_http_request_seconds_bucket{job="drift-engine",le="2"}[30d]) or increase(llm_guard_http_request_seconds_bucket{job="llm-guard",le="10.0"}[30d]) or increase(llm_guard_http_request_seconds_bucket{job="llm-guard",le="10"}[30d]))
+      - record: sentinel:slo_latency:ratio30d
+        expr: (sentinel:slo_latency_good:increase30d / sentinel:slo_latency_observations:increase30d) and (sentinel:slo_latency_observations:increase30d > 0)
+      - record: sentinel:slo_latency_budget_remaining:ratio30d
+        expr: (1 - (1 - sentinel:slo_latency:ratio30d) / 0.05)
+      - record: sentinel:slo_scrape_coverage:ratio30d
+        expr: clamp_max(min by(job) (sum_over_time(up{job=~"ingestion-service|drift-engine|llm-guard"}[30d])) / 172800, 1)
+      - record: sentinel:slo_history_sufficient:bool30d
+        expr: sentinel:slo_scrape_coverage:ratio30d >= bool 0.95
