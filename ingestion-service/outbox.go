@@ -39,8 +39,8 @@ func captureOutbox(ctx context.Context, tx *sql.Tx, eventID string, payload []by
 	}
 	result, err := tx.ExecContext(ctx, `
 		UPDATE public.firehose_outbox_budget
-		SET pending_count = pending_count + 1, pending_bytes = pending_bytes + $1
-		WHERE singleton AND pending_count < $2 AND pending_bytes <= $3 - $1`,
+		SET pending_count = pending_count + 1, pending_bytes = pending_bytes + $1::bigint
+		WHERE singleton AND pending_count < $2::integer AND pending_bytes + $1::bigint <= $3::bigint`,
 		len(payload), maxOutboxRecords, maxOutboxBytes)
 	if err != nil {
 		return err
