@@ -76,7 +76,7 @@ The Streamlit dashboard now uses an authenticated NGINX gateway on loopback port
 
 The four reference application images run as UID/GID 10001. Compose drops all Linux capabilities, enables no-new-privileges, uses read-only root filesystems and bounded temporary storage, and sets per-service memory and PID limits. The drift service no longer receives unused database credentials. The dashboard gateway has a separate edge network; the dashboard itself remains connected to the trusted backend network.
 
-The [Container Runtime Security workflow](.github/workflows/container-security.yml) asserts these runtime properties and collects image-specific HIGH/CRITICAL vulnerability inventories and CycloneDX SBOMs. Findings are report-only in this initial inventory step; a release requires remediation or documented, time-bounded acceptance and an enforcing scan gate. Base image digest pinning and broader service isolation remain pending.
+The [Container Runtime Security workflow](.github/workflows/container-security.yml) asserts these runtime properties and collects image-specific HIGH/CRITICAL vulnerability inventories and CycloneDX SBOMs. PR scans report individual HIGH/CRITICAL findings; the tag-triggered release workflow now requires the same candidate scan policy in enforcing mode, blocking publication when findings or invalid evidence remain. Python/GCC/Go builder digests and the Trivy scanner digest are pinned from observed CI builds. The upgraded Alpine runtime still needs digest verification. The release currently rebuilds its published ingestion image; exact scanned-image promotion, remaining action pins and broader service isolation remain pending.
 
 ## Drift input contract
 
@@ -431,7 +431,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 | 6. Performance and quality evidence | P1 | Planned |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Next priority:** Phase 2 — verify restricted application runtime and image inventory, review findings, then complete remaining TLS, database roles, network isolation and enforcing supply-chain gates. See the roadmap for verified Phase 1 evidence.
+**Next priority:** Phase 2 — verify the upgraded runtime and release candidate scan gate, review reported vulnerabilities and complete remaining TLS, database roles and network isolation. See the roadmap for verified Phase 1 evidence.
 
 ---
 
