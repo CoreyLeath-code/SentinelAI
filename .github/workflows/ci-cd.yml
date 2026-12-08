@@ -653,6 +653,8 @@ jobs:
         run: python drift-engine/test_incident_lifecycle.py
       - name: Verify durable incident notifications over private HTTP
         run: python monitoring/test_incident_notifications.py
+      - name: Verify bounded notification history retention
+        run: python monitoring/test_notification_retention.py
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
