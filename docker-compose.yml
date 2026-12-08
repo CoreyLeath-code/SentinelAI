@@ -22,6 +22,7 @@ services:
   # ── Ingestion service (Go) ───────────────────────────────────────────────
   ingestion-service:
     build: ./ingestion-service
+    stop_grace_period: 45s
     read_only: true
     cap_drop:
       - ALL

@@ -43,7 +43,7 @@ jobs:
           git diff --exit-code -- go.mod go.sum
 
       - name: Run ingestion tests
-        run: go test ./...
+        run: go test -race -count=1 ./...
 
   terraform:
     name: Terraform fmt and validate

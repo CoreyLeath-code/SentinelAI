@@ -22,6 +22,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"sync/atomic"
+	"syscall"
 	"strings"
 	"time"
 	"unicode"
@@ -152,6 +155,7 @@ func configuredWarehouse() string {
 // Globals
 // ---------------------------------------------------------------------------
 
+var draining atomic.Bool
 var db *sql.DB
 var firehoseMirror *firehoseDispatcher
 
@@ -173,7 +177,7 @@ func readyHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	if !warehouseReady(ctx) {
+	if draining.Load() || !warehouseReady(ctx) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		json.NewEncoder(w).Encode(map[string]string{"status": "degraded"})
 		return
@@ -213,6 +217,12 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	if draining.Load() {
+		ingestTotal.WithLabelValues("draining").Inc()
+		http.Error(w, "service draining", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -384,10 +394,10 @@ func main() {
 	var err error
 	firehoseMirror, err = newFirehoseDispatcher()
 	if err != nil {
-		log.Fatalf("could not configure Firehose mirror: %v", err)
+		log.Fatal("could not configure Firehose mirror")
 	}
 	if firehoseMirror != nil {
-		log.Printf("Amazon Data Firehose mirror enabled (stream=%s)", firehoseMirror.publisher.streamName)
+		log.Print("Amazon Data Firehose mirror enabled")
 	}
 
 	port := os.Getenv("PORT")
@@ -405,5 +415,42 @@ func main() {
 		IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 16 * 1024,
 	}
-	log.Fatal(server.ListenAndServe())
+	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := serveUntilShutdown(signalCtx, server, firehoseMirror); err != nil {
+		log.Print("ingestion shutdown incomplete")
+		os.Exit(1)
+	}
+	log.Print("ingestion shutdown complete")
+}
+
+// Drain HTTP handlers before closing the mirror queue. A forced close cancels
+// request contexts; enqueue remains safe even if an exceptional handler lingers.
+func serveUntilShutdown(ctx context.Context, server *http.Server, mirror *firehoseDispatcher) error {
+	serverErr := make(chan error, 1)
+	go func() { serverErr <- server.ListenAndServe() }()
+	var result error
+	select {
+	case <-ctx.Done():
+	case err := <-serverErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			result = err
+		}
+	}
+	draining.Store(true)
+	httpCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	if err := server.Shutdown(httpCtx); err != nil {
+		_ = server.Close()
+		result = err
+	}
+	cancel()
+	if mirror != nil {
+		mirrorCtx, mirrorCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := mirror.shutdown(mirrorCtx); err != nil {
+			log.Print("firehose mirror drain deadline exceeded")
+			// Primary data is already persisted; a mirror timeout is best effort.
+		}
+		mirrorCancel()
+	}
+	return result
 }
