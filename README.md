@@ -516,3 +516,7 @@ The drift API can persist immutable model/version/feature baseline versions and 
 ### Automated drift incidents
 
 Persisted detected drift creates or updates an unresolved incident for the model/version/feature/baseline/bin schema. See [incident correlation and severity policy](docs/drift-incidents.md). Operator lifecycle and notifications remain separate work.
+
+### Incident lifecycle
+
+Authorized database operators can acknowledge and resolve persisted drift incidents with stale-review protection and transactional lifecycle auditing. See [incident lifecycle runbook](docs/incident-lifecycle.md).
