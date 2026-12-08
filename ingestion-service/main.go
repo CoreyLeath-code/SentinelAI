@@ -510,6 +510,9 @@ func main() {
 	}
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	outboxMetrics := &outboxHealthCollector{database: db, enabled: outboxCapture}
+	prometheus.MustRegister(outboxMetrics)
+	go outboxMetrics.run(signalCtx)
 	if err := serveUntilShutdown(signalCtx, server, firehoseMirror); err != nil {
 		log.Print("ingestion shutdown incomplete")
 		os.Exit(1)

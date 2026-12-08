@@ -184,6 +184,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/outbox.rules.yml:/etc/prometheus/outbox.rules.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "${SENTINELAI_BIND_ADDRESS:-127.0.0.1}:9090:9090"

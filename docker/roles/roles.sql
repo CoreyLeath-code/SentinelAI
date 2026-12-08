@@ -44,6 +44,7 @@ GRANT INSERT (model_id, model_version, latency_ms, tokens_in, tokens_out, status
 GRANT SELECT (event_id, payload_sha256) ON public.inference_logs TO sentinel_ingestion;
 GRANT USAGE ON SEQUENCE public.inference_logs_id_seq TO sentinel_ingestion;
 GRANT INSERT (event_id, payload) ON public.firehose_outbox TO sentinel_ingestion;
+GRANT EXECUTE ON FUNCTION public.firehose_outbox_health() TO sentinel_ingestion;
 GRANT SELECT (singleton, pending_count, pending_bytes), UPDATE (pending_count, pending_bytes)
     ON public.firehose_outbox_budget TO sentinel_ingestion;
 GRANT INSERT (incident_id, summary, model_used) ON public.incident_summaries TO sentinel_guard;

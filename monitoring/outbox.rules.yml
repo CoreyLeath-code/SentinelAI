@@ -1,0 +1,52 @@
+groups:
+  - name: sentinel-outbox
+    rules:
+      - alert: SentinelOutboxSnapshotUnavailable
+        expr: sentinel_outbox_capture_enabled == 1 unless (sentinel_outbox_snapshot_ok == 1)
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox health snapshot unavailable"
+      - alert: SentinelOutboxLedgerMismatch
+        expr: sentinel_outbox_ledger_consistent == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Outbox capacity ledger differs from stored records"
+      - alert: SentinelOutboxCapacityHigh
+        expr: max(sentinel_outbox_queued_records / sentinel_outbox_record_capacity) >= 0.8 or max(sentinel_outbox_queued_bytes / sentinel_outbox_byte_capacity) >= 0.8
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Outbox logical capacity exceeds 80 percent"
+      - alert: SentinelOutboxDeadLetters
+        expr: max(sentinel_outbox_dead_letters) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Dead-letter telemetry requires operator review"
+      - alert: SentinelOutboxDeliveryStalled
+        expr: max(sentinel_outbox_oldest_active_seconds) > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Active telemetry remains undelivered for over five minutes"
+      - alert: SentinelOutboxRetriesPending
+        expr: max(sentinel_outbox_retrying_records) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Delivery retries remain pending"
+      - alert: SentinelOutboxExpiredLeases
+        expr: max(sentinel_outbox_expired_leases) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Expired delivery leases persist"
