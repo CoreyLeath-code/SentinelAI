@@ -134,7 +134,8 @@ with tab3:
     st.subheader("Incidents")
     df = query_df(
         "SELECT i.id, i.type, i.severity, i.resolved, i.created_at, i.model_id, i.model_version, "
-        "i.feature_name, i.baseline_version, i.detection_count, i.last_window_end, i.last_detected_at, s.summary "
+        "i.feature_name, i.baseline_version, i.detection_count, i.last_window_end, i.last_detected_at, i.acknowledged_at, i.resolved_at, "
+        "CASE WHEN i.resolved THEN 'resolved' WHEN i.acknowledged_at IS NOT NULL THEN 'acknowledged' ELSE 'open' END AS lifecycle_state, s.summary "
         "FROM incidents i "
         "LEFT JOIN incident_summaries s ON s.incident_id = i.id "
         "ORDER BY i.created_at DESC LIMIT 100"
