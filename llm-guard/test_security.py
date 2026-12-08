@@ -1,0 +1,72 @@
+"""LLM Guard authentication and resource-boundary regression tests."""
+import os
+import unittest
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+import app as guard
+
+
+class GuardSecurity(unittest.TestCase):
+    def setUp(self):
+        self.client = TestClient(guard.app)
+        self.addCleanup(self.client.close)
+        self.token = "g" * 64
+        env = patch.dict(os.environ, {"GUARD_AUTH_MODE": "required", "GUARD_BEARER_TOKEN": self.token})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_missing_and_invalid_credentials(self):
+        with patch.object(guard, "_ollama_summarize") as llm:
+            for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": "Basic " + self.token}):
+                response = self.client.post("/summarize", content=b"malformed", headers=headers)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.headers["WWW-Authenticate"], "Bearer")
+            duplicate = [("Authorization", "Bearer " + self.token)] * 2
+            self.assertEqual(self.client.post("/summarize", json={"log_data": "demo"}, headers=duplicate).status_code, 401)
+            llm.assert_not_called()
+
+    def test_fail_closed_configuration(self):
+        with patch.dict(os.environ, {"GUARD_BEARER_TOKEN": ""}):
+            self.assertEqual(self.client.post("/summarize", json={"log_data": "demo"}).status_code, 503)
+        with patch.dict(os.environ, {"GUARD_AUTH_MODE": "unknown"}):
+            self.assertEqual(self.client.post("/summarize", json={"log_data": "demo"}).status_code, 503)
+
+    def test_authorized_fallback_and_limits(self):
+        headers = {"Authorization": "Bearer " + self.token}
+        with patch.object(guard, "_ollama_summarize", return_value=None) as llm:
+            response = self.client.post("/summarize", json={"log_data": "drift", "persist": False}, headers=headers)
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json()["model_used"], "stub")
+            llm.assert_called_once()
+            for payload in ({"log_data": ""}, {"log_data": "a" * 16001}, {"log_data": "a", "incident_id": -1}):
+                self.assertEqual(self.client.post("/summarize", json=payload, headers=headers).status_code, 422)
+            self.assertEqual(self.client.post("/summarize", content=b" " * (guard.MAX_BODY_BYTES + 1), headers=headers).status_code, 413)
+            llm.assert_called_once()
+
+    def test_busy_and_local_development(self):
+        headers = {"Authorization": "Bearer " + self.token}
+        for _ in range(4):
+            self.assertTrue(guard.SUMMARY_SLOTS.acquire(blocking=False))
+        try:
+            response = self.client.post("/summarize", json={"log_data": "demo"}, headers=headers)
+            self.assertEqual(response.status_code, 503)
+        finally:
+            for _ in range(4):
+                guard.SUMMARY_SLOTS.release()
+        with patch.dict(os.environ, {"GUARD_AUTH_MODE": "local"}):
+            with patch.object(guard, "_ollama_summarize", return_value=None):
+                self.assertEqual(self.client.post("/summarize", json={"log_data": "demo", "persist": False}).status_code, 200)
+        self.assertEqual(self.client.get("/health").status_code, 200)
+
+    def test_ollama_redirect_disabled_and_malformed_response_falls_back(self):
+        with patch.object(guard.requests, "post") as post:
+            post.return_value.status_code = 200
+            post.return_value.json.return_value = ["unexpected"]
+            self.assertIsNone(guard._ollama_summarize("demo"))
+            self.assertFalse(post.call_args.kwargs["allow_redirects"])
+
+
+if __name__ == "__main__":
+    unittest.main()
