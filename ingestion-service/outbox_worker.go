@@ -48,7 +48,7 @@ func claimOutbox(ctx context.Context, database *sql.DB) (outboxDelivery, error) 
 	err = database.QueryRowContext(ctx, `
 		WITH candidate AS (
 			SELECT event_id FROM public.firehose_outbox
-			WHERE dead_lettered_at IS NULL AND attempts < 10 AND next_attempt_at <= now() AND (lease_until IS NULL OR lease_until <= now())
+			WHERE dead_lettered_at IS NULL AND attempts < $2::integer AND next_attempt_at <= now() AND (lease_until IS NULL OR lease_until <= now())
 			ORDER BY next_attempt_at, created_at, event_id
 			FOR UPDATE SKIP LOCKED LIMIT 1
 		)
@@ -56,7 +56,7 @@ func claimOutbox(ctx context.Context, database *sql.DB) (outboxDelivery, error) 
 		SET lease_token=$1, lease_until=now()+interval '60 seconds',
 		    attempts=least(o.attempts, 999999)+1
 		FROM candidate WHERE o.event_id=candidate.event_id
-		RETURNING o.event_id,o.payload,o.attempts`, token).Scan(&item.eventID,&item.payload,&item.attempts)
+		RETURNING o.event_id,o.payload,o.attempts`, token,maxOutboxAttempts).Scan(&item.eventID,&item.payload,&item.attempts)
 	return item, err
 }
 
