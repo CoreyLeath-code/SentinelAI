@@ -622,6 +622,10 @@ jobs:
       TEST_DRIFT_DATABASE_URL: postgres://sentinel_drift:ci-only-drift-role-password@127.0.0.1:5432/sentinel?sslmode=disable
       INCIDENT_OPERATOR_DB_PASSWORD: ci-only-incident-operator-password
       TEST_INCIDENT_OPERATOR_URL: postgres://sentinel_incident_operator:ci-only-incident-operator-password@127.0.0.1:5432/sentinel?sslmode=disable
+      INCIDENT_NOTIFICATION_WORKER_PASSWORD: ci-only-notification-worker-password
+      INCIDENT_NOTIFICATION_RECEIVER_PASSWORD: ci-only-notification-receiver-password
+      TEST_NOTIFICATION_WORKER_URL: postgres://sentinel_notification_worker:ci-only-notification-worker-password@127.0.0.1:5432/sentinel?sslmode=disable
+      TEST_NOTIFICATION_RECEIVER_URL: postgres://sentinel_notification_receiver:ci-only-notification-receiver-password@127.0.0.1:5432/sentinel?sslmode=disable
       TEST_DRIFT_OWNER_URL: postgres://sentinel:ci-only-drift-admin-password@127.0.0.1:5432/sentinel?sslmode=disable
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -639,12 +643,16 @@ jobs:
           docker compose exec -T -e DRIFT_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/drift.sql
           docker compose exec -T -e INCIDENT_OPERATOR_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_operator.sql
           docker compose exec -T -e INCIDENT_OPERATOR_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_operator.sql
+          docker compose exec -T -e INCIDENT_NOTIFICATION_WORKER_PASSWORD -e INCIDENT_NOTIFICATION_RECEIVER_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_notifications.sql
+          docker compose exec -T -e INCIDENT_NOTIFICATION_WORKER_PASSWORD -e INCIDENT_NOTIFICATION_RECEIVER_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_notifications.sql
       - name: Verify versioned drift persistence and immutable baseline contract
         run: python drift-engine/test_persistence.py
       - name: Verify automated incident correlation and severity contract
         run: python drift-engine/test_incidents.py
       - name: Verify authorized incident lifecycle and transactional audit
         run: python drift-engine/test_incident_lifecycle.py
+      - name: Verify durable incident notifications over private HTTP
+        run: python monitoring/test_incident_notifications.py
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
