@@ -1,0 +1,14 @@
+# Disposable CI fixture, never apply to a production deployment.
+services:
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus.alerting-ci.yml:/etc/prometheus/prometheus.yml:ro
+  alert-sink:
+    environment:
+      ALERT_SINK_FAIL_FIRST: "true"
+  alert-fixture:
+    image: python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+    command: ["python", "/app/alert_fixture.py"]
+    volumes:
+      - ./monitoring/alert_fixture.py:/app/alert_fixture.py:ro
+    networks: [alert-delivery]
