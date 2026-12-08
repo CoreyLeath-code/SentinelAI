@@ -38,6 +38,8 @@ jobs:
           from pathlib import Path
 
           result = json.loads(Path("benchmark-results.json").read_text())
+          if result.get("contract_version") != 2 or not result.get("commit_sha"):
+              raise SystemExit("missing v2 contract or commit evidence")
           required = {"latency_us", "throughput_ops_s", "peak_tracemalloc_mib", "quality"}
           missing = required - result.keys()
           if missing:

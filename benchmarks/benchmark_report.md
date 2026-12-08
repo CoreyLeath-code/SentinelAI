@@ -1,8 +1,8 @@
-# SentinelAI Research Benchmark Report
+# SentinelAI Research Benchmark Report — historical v1 baseline
 
 ## Executive summary
 
-This report records a deterministic evaluation of the PSI/KS drift-decision rule used by SentinelAI. The committed baseline is a portable Python reference implementation that mirrors the thresholds and equations in `drift-engine/drift_engine.cpp`. It is intentionally reported separately from native C++ and end-to-end HTTP latency.
+This report records a deterministic evaluation of the PSI/KS drift-decision rule used by SentinelAI. The committed baseline is a historical portable Python reference implementation of v1, not the current v2 contract. It is intentionally reported separately from native C++ and end-to-end HTTP latency.
 
 | Metric | Baseline |
 |---|---:|
@@ -30,11 +30,21 @@ This report records a deterministic evaluation of the PSI/KS drift-decision rule
 - Percentiles: linear interpolation over ordered observations
 - Memory: peak allocations reported by Python `tracemalloc`
 
-Reproduce with:
+Reproduce from a separate checkout of tag `v0.1.1`:
 
 ```bash
 python benchmarks/run_benchmark.py --output benchmarks/latest.json
 ```
+
+## Current v2 evidence
+
+The current harness normalizes weights, applies fixed probability smoothing to PSI and retains unsmoothed KS. The benchmark uses default thresholds and records the statistical contract version, decision settings, runtime and CI commit SHA. Generate a separate result with:
+
+```bash
+python benchmarks/run_benchmark.py --output benchmarks/contract-v2.json
+```
+
+CI uploads commit-linked v2 evidence. Do not overwrite the historical v1 artifact or compare cross-contract latency as a performance regression without establishing a comparable v2 baseline. No v2 results are claimed here until measured.
 
 ## Interpretation
 
@@ -46,7 +56,7 @@ CI fails when the benchmark cannot execute or its artifact is invalid. Performan
 
 ## Evidence and limitations
 
-Raw machine-readable evidence is stored in [latest.json](latest.json). The harness and seed are versioned in [run_benchmark.py](run_benchmark.py).
+Raw machine-readable evidence is stored in [latest.json](latest.json). The v1 harness is preserved in tag v0.1.1; the [current harness](run_benchmark.py) runs contract v2.
 
 - The benchmark measures the Python reference implementation, not the native C++ binary or HTTP service.
 - Synthetic labels validate repeatability and decision behavior; they do not replace production ground truth.

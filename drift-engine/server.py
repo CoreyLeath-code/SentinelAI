@@ -4,7 +4,7 @@ import math
 import os
 import subprocess
 from threading import BoundedSemaphore
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -12,7 +12,7 @@ from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_
 from pydantic import BaseModel, Field, model_validator
 from starlette.responses import JSONResponse, Response
 
-app = FastAPI(title="SentinelAI Drift Engine", version="1.0.1")
+app = FastAPI(title="SentinelAI Drift Engine", version="2.0.0")
 MAX_BINS = 4096
 MAX_BODY_BYTES = 1024 * 1024
 BINARY = os.path.join(os.path.dirname(__file__), "drift_engine")
@@ -90,6 +90,9 @@ class DriftResponse(BaseModel):
     psi: Annotated[float, Field(ge=0, allow_inf_nan=False)]
     ks_stat: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
     drift_detected: bool
+    contract_version: Literal[2]
+    psi_threshold: Annotated[float, Field(ge=0, allow_inf_nan=False)]
+    ks_threshold: Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)]
 
 
 @app.get("/health")
@@ -130,6 +133,8 @@ def compute_drift(req: DriftRequest):
                 raise HTTPException(status_code=504, detail="native engine timed out") from None
         if proc.returncode == 2:
             raise HTTPException(status_code=422, detail="histogram outside supported numeric range")
+        if proc.returncode == 3:
+            raise HTTPException(status_code=503, detail="invalid drift configuration")
         if proc.returncode != 0:
             raise HTTPException(status_code=502, detail="native engine failed")
         try:
@@ -140,6 +145,9 @@ def compute_drift(req: DriftRequest):
                 psi=result["psi"],
                 ks_stat=result["ks_stat"],
                 drift_detected=result["drift_detected"],
+                contract_version=result["contract_version"],
+                psi_threshold=result["psi_threshold"],
+                ks_threshold=result["ks_threshold"],
             )
         except (ValueError, KeyError, TypeError):
             raise HTTPException(status_code=502, detail="invalid native engine response") from None

@@ -21,8 +21,8 @@
 
 <p align="center">
   <a href="docs/aws-firehose-s3.md"><img alt="AWS Data Firehose and S3" src="https://img.shields.io/badge/AWS-Data%20Firehose%20%2B%20S3-FF9900?logo=amazonwebservices&amp;logoColor=white" /></a>
-  <a href="benchmarks/benchmark_report.md"><img alt="Python reference p95" src="https://img.shields.io/badge/Python_reference_p95-54.7_%C2%B5s-6f42c1" /></a>
-  <a href="benchmarks/benchmark_report.md"><img alt="Synthetic decision F1" src="https://img.shields.io/badge/synthetic_decision_F1-1.000-2ea44f" /></a>
+  <a href="benchmarks/benchmark_report.md"><img alt="Python reference p95" src="https://img.shields.io/badge/v1_Python_reference_p95-54.7_%C2%B5s-6f42c1" /></a>
+  <a href="benchmarks/benchmark_report.md"><img alt="Synthetic decision F1" src="https://img.shields.io/badge/v1_synthetic_decision_F1-1.000-2ea44f" /></a>
   <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/badge/License-MIT-yellow.svg" /></a>
 </p>
 
@@ -30,7 +30,7 @@
 
 | Question | Evidence |
 |---|---|
-| What drift is measured? | [Formal decision rule](#formal-decision-rule) and [evidence snapshot](#evidence-snapshot) |
+| What drift is measured? | [Formal decision rule](#formal-decision-rule--contract-v2) and [evidence snapshot](#historical-v1-evidence-snapshot) |
 | How can I reproduce measurements? | [Benchmark scope](#benchmark-scope-and-reproducibility) and [`benchmarks/`](benchmarks/) |
 | How is service behavior tested? | [`tests/`](tests/) and [CI workflows](.github/workflows/) |
 | What is optional infrastructure? | [AWS telemetry mirror](#-aws-telemetry-mirror--amazon-data-firehose--s3) and [configuration](#️-configuration) |
@@ -47,33 +47,30 @@ The versioned evidence measures a portable Python reference of the drift decisio
 
 ## Drift input contract
 
-`POST /drift` accepts equal-length nonnegative finite numeric histograms of 1–4096 bins, with positive finite totals. The HTTP body is capped at 1 MiB; each service process allows four simultaneous native evaluations with a 10-second subprocess timeout. Invalid inputs return 422, oversized bodies return 413, unavailable/busy engines return 503, and native timeouts return 504. `/ready` checks the executable is present and executable; `/health` remains liveness. Run `python drift-engine/test_contract.py -v` after installing `drift-engine/requirements.txt` and `httpx`, with a C++17 compiler available. The statistical formula below remains the v0.1.x contract for this validation-only change.
+`POST /drift` accepts equal-length nonnegative finite numeric histograms of 1–4096 bins, with positive finite totals. The HTTP body is capped at 1 MiB; each service process allows four simultaneous native evaluations with a 10-second subprocess timeout. Invalid inputs return 422, oversized bodies return 413, unavailable/busy engines return 503, and native timeouts return 504. `/ready` checks the executable is present and executable; `/health` remains liveness. Run `python drift-engine/test_contract.py -v` after installing `drift-engine/requirements.txt` and `httpx`, with a C++17 compiler available. The versioned statistical formula is described below.
 
-## Formal decision rule
+## Formal decision rule — contract v2
 
-Let $p=(p_1,...,p_B)$ and $q=(q_1,...,q_B)$ be expected and actual histogram-bin weights. The C++ engine computes
-
-\[
-\operatorname{PSI}(p,q) = \sum_{i=1}^{B}(q_i-p_i)\log\left(\frac{q_i}{p_i}\right),
-\]
-
-summing only bins where both values are positive. It also forms normalized cumulative distributions:
+Let \(p_i\) and \(q_i\) denote expected and actual weights divided by their respective positive finite totals. For \(B\) bins and \(\epsilon=10^{-6}\), PSI uses smoothed probabilities:
 
 \[
-P_k=\sum_{i=1}^{k}\frac{p_i}{\sum_jp_j},\qquad Q_k=\sum_{i=1}^{k}\frac{q_i}{\sum_jq_j},\qquad \operatorname{KS}(p,q)=\max_{1\leq k\leq B}|P_k-Q_k|.
+\tilde p_i=\frac{p_i+\epsilon}{1+B\epsilon},\qquad
+\tilde q_i=\frac{q_i+\epsilon}{1+B\epsilon}.
 \]
-
-The implementation emits a drift event when
 
 \[
-\operatorname{drift}(p,q)=[\operatorname{PSI}(p,q)>0.20]\lor[\operatorname{KS}(p,q)>0.10].
+\operatorname{PSI}=\sum_{i=1}^{B}(\tilde q_i-\tilde p_i)\log\frac{\tilde q_i}{\tilde p_i},
+\qquad
+\operatorname{KS}=\max_{1\leq k\leq B}\left|\sum_{i=1}^{k}(p_i-q_i)\right|.
 \]
 
-This logic is implemented in [drift-engine/drift_engine.cpp](drift-engine/drift_engine.cpp) and mirrored by [benchmarks/run_benchmark.py](benchmarks/run_benchmark.py). The benchmark supplies normalized positive bins; the service does not add smoothing to zero-valued PSI bins, so zero handling is an explicit limitation of the present implementation.
+KS uses unsmoothed probabilities. Defaults are PSI > 0.20 or KS > 0.10 (strict comparisons). Set `DRIFT_PSI_THRESHOLD` (finite nonnegative) and `DRIFT_KS_THRESHOLD` (0–1 inclusive) in the drift service environment; invalid configuration rejects computations with HTTP 503. The response reports `contract_version: 2` and both applied thresholds. Compose forwards both settings.
 
-For $B$ bins, PSI and KS each make one linear pass: $O(B)$ time and $O(1)$ auxiliary working memory (apart from the input vectors). The calculation is not a hypothesis test: the two thresholds are fixed decision settings, not calibrated p-values.
+The v2 rule is scale invariant within floating-point tolerance and handles zero bins without dropping their contribution. Time complexity is O(B) and auxiliary working memory is O(1) apart from input vectors. Thresholds are decision settings, not calibrated p-values.
 
-## Evidence snapshot
+**Migration:** v0.1.x PSI used supplied weights directly and skipped zero bins. Recompute stored baselines and recalibrate thresholds before comparing v2 scores with earlier scores. Version any persisted scores and dashboards by contract. Existing v1 benchmark numbers remain historical; see [benchmark report](benchmarks/benchmark_report.md).
+
+## Historical v1 evidence snapshot
 
 | Measured quantity | Value | What it measures |
 |---|---:|---|
@@ -82,12 +79,12 @@ For $B$ bins, PSI and KS each make one linear pass: $O(B)$ time and $O(1)$ auxil
 | Reference throughput | 23,031.13 operations/s | Same Python reference workload |
 | Peak traced memory | 0.623 MiB | Python allocations reported by tracemalloc |
 | Synthetic decision precision / recall / F1 | 1.000 / 1.000 / 1.000 | 2,000 deliberately separated seeded perturbation cases |
-| Decision thresholds | PSI > 0.20 or KS > 0.10 | Thresholds hard-coded by the C++ reference implementation |
+| Decision thresholds | PSI > 0.20 or KS > 0.10 | Historical v1 default thresholds |
 
-The full protocol, environment (CPython 3.12.13 on Windows 11), raw confusion matrix, and limitations are versioned in [benchmarks/latest.json](benchmarks/latest.json) and explained in [benchmarks/benchmark_report.md](benchmarks/benchmark_report.md). Reproduce the artifact with:
+The full protocol, environment (CPython 3.12.13 on Windows 11), raw confusion matrix, and limitations are versioned in [benchmarks/latest.json](benchmarks/latest.json) and explained in [benchmarks/benchmark_report.md](benchmarks/benchmark_report.md). To reproduce v1, use the v0.1.1 tag in a separate checkout. To generate fresh v2 evidence, run:
 
 ```bash
-python benchmarks/run_benchmark.py --output benchmarks/latest.json
+python benchmarks/run_benchmark.py --output benchmarks/contract-v2.json
 ```
 
 ## Research questions
@@ -113,7 +110,7 @@ flowchart LR
 The repository uses Python services, a Go ingestion service, and a small C++ drift executable. Reproduce the portable evidence or build the statistical engine directly:
 
 ```bash
-python benchmarks/run_benchmark.py --output benchmarks/latest.json
+python benchmarks/run_benchmark.py --output benchmarks/contract-v2.json
 g++ -std=c++17 drift-engine/drift_engine.cpp -o drift-engine/drift_engine
 ```
 
@@ -333,32 +330,32 @@ This path is implemented as a best-effort telemetry mirror. The queue is bounded
 
 ## 📊 Research Metrics & Benchmarks
 
-The committed baseline is generated by a seeded, dependency-free harness that mirrors the PSI/KS decision rule in the C++ drift engine. These numbers measure the Python reference implementation—not native C++ or end-to-end HTTP latency. See the [full methodology, interpretation, and limitations](benchmarks/benchmark_report.md) and [raw JSON evidence](benchmarks/latest.json).
+The committed baseline below is historical v1 evidence. The current seeded harness implements v2; current measurements are produced as CI artifacts and must not be equated with v1. These numbers measure the Python reference implementation—not native C++ or end-to-end HTTP latency. See the [full methodology, interpretation, and limitations](benchmarks/benchmark_report.md) and [raw JSON evidence](benchmarks/latest.json).
 
-### Latest reproducible baseline
+### Historical v1 reproducible baseline
 
 | Metric | Value | Protocol | Source |
 |---|---:|---|---|
-| Timed evaluations | 20,000 | 100 warm-ups, 32 bins, seed `20260718` | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| Mean latency | 41.706 µs | Per-decision reference latency | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| Median latency | 39.700 µs | Per-decision reference latency | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| P95 / P99 latency | 54.700 / 76.200 µs | Linear percentile interpolation | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| Minimum / maximum | 23.700 / 319.200 µs | Observed range | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| Throughput | 23,031.13 operations/s | Single-process CPython reference | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| Peak traced memory | 0.623 MiB | Python `tracemalloc` | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| Precision / recall / F1 | 1.000 / 1.000 / 1.000 | 2,000 balanced synthetic cases | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| Confusion matrix | TP 1000 · TN 1000 · FP 0 · FN 0 | Controlled seeded classes | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
-| Environment | CPython 3.12.13 · Windows 11 | Recorded 2026-07-18 | `python benchmarks/run_benchmark.py --iterations 20000 --evaluation-samples 2000 --output benchmarks/latest.json`; `benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Timed evaluations | 20,000 | 100 warm-ups, 32 bins, seed `20260718` | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Mean latency | 41.706 µs | Per-decision reference latency | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Median latency | 39.700 µs | Per-decision reference latency | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| P95 / P99 latency | 54.700 / 76.200 µs | Linear percentile interpolation | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Minimum / maximum | 23.700 / 319.200 µs | Observed range | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Throughput | 23,031.13 operations/s | Single-process CPython reference | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Peak traced memory | 0.623 MiB | Python `tracemalloc` | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Precision / recall / F1 | 1.000 / 1.000 / 1.000 | 2,000 balanced synthetic cases | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Confusion matrix | TP 1000 · TN 1000 · FP 0 · FN 0 | Controlled seeded classes | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
+| Environment | CPython 3.12.13 · Windows 11 | Recorded 2026-07-18 | `v0.1.1:benchmarks/run_benchmark.py` → `benchmarks/latest.json` |
 
 ### Benchmark scope and reproducibility
 
 ```bash
-python benchmarks/run_benchmark.py --output benchmarks/latest.json
+python benchmarks/run_benchmark.py --output benchmarks/contract-v2.json
 ```
 
-CI reruns the benchmark on every pull request, validates its schema and F1 regression floor, and uploads raw evidence for 30 days. For comparable hosts, median or P95 increases above 15% require investigation and a documented baseline update.
+CI reruns the v2 benchmark on every pull request, validates the contract version, commit SHA, schema and F1 regression floor, and uploads raw evidence for 30 days. For comparable hosts, median or P95 increases above 15% require investigation and a documented baseline update.
 
-The perfect synthetic classification result is a regression signal for deliberately separated perturbation classes; it is **not** a production accuracy claim. Native C++, service concurrency, network, warehouse, GPU, Firehose/S3 throughput, and real-world labeled drift benchmarks remain future evaluation layers.
+The historical v1 perfect synthetic classification result is a regression signal for deliberately separated perturbation classes; it is **not** a production accuracy claim. Native C++, service concurrency, network, warehouse, GPU, Firehose/S3 throughput, and real-world labeled drift benchmarks remain future evaluation layers.
 
 ### Test and evidence status
 
@@ -398,7 +395,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 | 6. Performance and quality evidence | P1 | Planned |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Next priority:** Phase 1 — version PSI normalization, zero-bin smoothing and configurable thresholds; extend parity and benchmark evidence. Phase 1 remains in progress until all exit criteria are verified.
+**Next priority:** verify Phase 1 v2 statistical contract checks, sanitizer results and commit-linked benchmark evidence, then complete the roadmap checklist before starting Phase 2.
 
 ---
 

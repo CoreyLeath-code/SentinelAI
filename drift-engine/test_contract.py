@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import random
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,11 +15,19 @@ HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("sentinel_drift_server", HERE / "server.py")
 server = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(server)
+REFERENCE_SPEC = importlib.util.spec_from_file_location(
+    'drift_reference', HERE.parent / 'benchmarks' / 'run_benchmark.py'
+)
+reference = importlib.util.module_from_spec(REFERENCE_SPEC)
+REFERENCE_SPEC.loader.exec_module(reference)
 
 
 class DriftContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        cls.env_patch = patch.dict(os.environ, {"DRIFT_PSI_THRESHOLD": "0.2", "DRIFT_KS_THRESHOLD": "0.1"})
+        cls.env_patch.start()
+        cls.addClassCleanup(cls.env_patch.stop)
         cls.directory = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.directory.cleanup)
         cls.binary = str(Path(cls.directory.name) / "drift_engine")
@@ -46,6 +55,61 @@ class DriftContract(unittest.TestCase):
                     for key, value in score.items():
                         self.assertEqual(response.json()[key], value)
                     self.assertEqual(score["drift_detected"], score["psi"] > 0.2 or score["ks_stat"] > 0.1)
+
+    def test_reference_parity_and_invariants(self):
+        rng = random.Random(20261208)
+        cases = [([0, 1], [1, 0]), ([1, 2], [10, 20]), ([1], [7])]
+        for _ in range(32):
+            n = rng.randint(2, 64)
+            e = [rng.random() if rng.random() > 0.2 else 0 for _ in range(n)]
+            a = [rng.random() if rng.random() > 0.2 else 0 for _ in range(n)]
+            e[0], a[0] = 1, 1
+            cases.append((e, a))
+        with patch.object(server, "BINARY", self.binary):
+            for e, a in cases:
+                with self.subTest(bins=len(e)):
+                    p = {"expected": e, "actual": a}
+                    proc = self.native(json.dumps(p))
+                    self.assertEqual(proc.returncode, 0, proc.stderr)
+                    score = json.loads(proc.stdout)
+                    psi, ks, drift = reference.score(e, a)
+                    self.assertAlmostEqual(score["psi"], psi, places=10)
+                    self.assertAlmostEqual(score["ks_stat"], ks, places=10)
+                    self.assertEqual(score["drift_detected"], drift)
+                    self.assertEqual(score["contract_version"], 2)
+                    api = self.client.post("/drift", json=p)
+                    self.assertEqual(api.status_code, 200)
+                    self.assertEqual(api.json()["psi"], score["psi"])
+                    scaled = json.loads(self.native(json.dumps(
+                        {"expected": [v * 3 for v in e], "actual": [v * 7 for v in a]}
+                    )).stdout)
+                    self.assertAlmostEqual(scaled["psi"], psi, places=10)
+                    self.assertAlmostEqual(scaled["ks_stat"], ks, places=10)
+                    swapped = reference.score(a, e)
+                    self.assertAlmostEqual(swapped[0], psi, places=10)
+                    self.assertAlmostEqual(swapped[1], ks, places=10)
+        self.assertGreater(reference.score([0, 1], [1, 0])[0], 0)
+        self.assertEqual(reference.score([1, 2], [10, 20]), (0.0, 0.0, False))
+
+    def test_configured_thresholds_and_strict_comparison(self):
+        payload = {"expected": [0, 1], "actual": [1, 0]}
+        with patch.dict(os.environ, {"DRIFT_PSI_THRESHOLD": "100", "DRIFT_KS_THRESHOLD": "1"}):
+            proc = self.native(json.dumps(payload))
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            result = json.loads(proc.stdout)
+            self.assertFalse(result["drift_detected"])
+            self.assertEqual(result["ks_stat"], 1)
+            self.assertEqual(result["ks_threshold"], 1)
+            with patch.object(server, "BINARY", self.binary):
+                response = self.client.post("/drift", json=payload)
+                self.assertEqual(response.status_code, 200)
+                self.assertFalse(response.json()["drift_detected"])
+        with patch.dict(os.environ, {"DRIFT_PSI_THRESHOLD": "nan"}):
+            self.assertEqual(self.native(json.dumps(payload)).returncode, 3)
+            with patch.object(server, "BINARY", self.binary):
+                self.assertEqual(self.client.post("/drift", json=payload).status_code, 503)
+        with patch.dict(os.environ, {"DRIFT_KS_THRESHOLD": "1.01"}):
+            self.assertEqual(self.native(json.dumps(payload)).returncode, 3)
 
     def test_native_rejects_invalid_payloads(self):
         invalid = [
