@@ -552,3 +552,7 @@ CI exercises native HTTP drift detection, durable lifecycle notifications, restr
 ### Private Kubernetes staging reference
 
 The Helm chart renders private ingestion, drift and guard workloads with immutable image references, restricted pod security and explicit database network access. See [Kubernetes staging guide](docs/kubernetes-staging.md) before deploying. Historical standalone manifests are not the supported staging path.
+
+### Warehouse disaster recovery
+
+See [PostgreSQL logical backup and recovery](docs/postgres-recovery.md) for checksum-verified archives, isolated restores, role reprovisioning and recovery acceptance. Never run a restore over an existing warehouse.
