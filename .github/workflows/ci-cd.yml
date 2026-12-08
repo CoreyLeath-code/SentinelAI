@@ -806,3 +806,16 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/helm-check"
           "$RUNNER_TEMP/helm-check/bin/pip" install PyYAML
           "$RUNNER_TEMP/helm-check/bin/python" tests/verify_helm_render.py rendered.yaml
+
+  kubernetes-rollout:
+    name: Disposable Kubernetes rollout and rollback contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate drill shell syntax
+        run: bash -n tests/drill_kubernetes_rollout.sh
+      - name: Build, install, smoke-test, upgrade and roll back
+        run: bash tests/drill_kubernetes_rollout.sh
