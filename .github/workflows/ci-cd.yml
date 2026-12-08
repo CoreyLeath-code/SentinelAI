@@ -158,3 +158,58 @@ jobs:
         run: python -m pip install -r llm-guard/requirements.txt httpx
       - name: Test guard security
         run: python llm-guard/test_security.py -v
+
+  dashboard-gateway:
+    name: Dashboard authentication and TLS smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: ci-only-local-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable credentials and certificate
+        run: |
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "DASHBOARD_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run --rm httpd:2.4-alpine htpasswd -nbB operator "$password" > nginx/dashboard-auth/htpasswd
+          chmod 644 nginx/dashboard-auth/htpasswd
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+            -keyout nginx/dashboard-auth/tls.key -out nginx/dashboard-auth/tls.crt
+          chmod 600 nginx/dashboard-auth/tls.key
+      - name: Start local dashboard gateway
+        run: docker compose up --build --detach dashboard-gateway
+      - name: Check local authentication and direct port isolation
+        run: |
+          for attempt in $(seq 1 45); do
+            if curl --fail --silent --user "operator:$DASHBOARD_TEST_PASSWORD" \
+                http://localhost:8501/_stcore/health; then break; fi
+            sleep 2
+          done
+          curl --fail --silent --user "operator:$DASHBOARD_TEST_PASSWORD" http://localhost:8501/_stcore/health
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8501/)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' --user operator:incorrect http://localhost:8501/)" = 401
+          test "$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$(docker compose ps -q streamlit-dashboard)")" = '{}'
+      - name: Enable TLS overlay and verify certificate and authentication
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.dashboard-tls.yml up -d --force-recreate --no-deps dashboard-gateway
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent --cacert nginx/dashboard-auth/tls.crt \
+                --user "operator:$DASHBOARD_TEST_PASSWORD" https://localhost:8501/_stcore/health; then break; fi
+            sleep 2
+          done
+          curl --fail --silent --cacert nginx/dashboard-auth/tls.crt \
+            --user "operator:$DASHBOARD_TEST_PASSWORD" https://localhost:8501/_stcore/health
+          test "$(curl -s --cacert nginx/dashboard-auth/tls.crt -o /dev/null -w '%{http_code}' https://localhost:8501/)" = 401
+          if curl --fail --silent http://localhost:8501/_stcore/health; then
+            echo "Unexpected plaintext access" >&2
+            exit 1
+          fi
+      - name: Clean up
+        if: always()
+        run: |
+          docker compose down --volumes
+          rm -f nginx/dashboard-auth/htpasswd nginx/dashboard-auth/tls.key nginx/dashboard-auth/tls.crt
