@@ -544,3 +544,7 @@ Operation responses include a server-generated `X-Request-ID` that correlates pr
 ### Grafana reliability dashboard
 
 The provisioned **SentinelAI — Reliability & Operations** dashboard visualizes SLOs, error budgets, burn rates, core service health and shared delivery queues. See [reliability dashboard guide](docs/reliability-dashboard.md).
+
+### Operational incident recovery drill
+
+CI exercises native HTTP drift detection, durable lifecycle notifications, restricted operator review and recovery from a real disposable PostgreSQL outage. See [operational incident drill](docs/operational-incident-drill.md).
