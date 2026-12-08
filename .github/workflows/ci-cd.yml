@@ -819,3 +819,16 @@ jobs:
         run: bash -n tests/drill_kubernetes_rollout.sh
       - name: Build, install, smoke-test, upgrade and roll back
         run: bash tests/drill_kubernetes_rollout.sh
+
+  kubernetes-network-isolation:
+    name: Calico Kubernetes network isolation contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SENTINEL_POLICY_DRILL: "true"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify network isolation and deployment lifecycle with Calico
+        run: bash tests/drill_kubernetes_rollout.sh
