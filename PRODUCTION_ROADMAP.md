@@ -52,7 +52,7 @@ Phase 3 implementation may proceed in parallel with unresolved Phase 2 release b
 - [ ] Add structured correlation IDs/logs, bounded-cardinality metrics, actionable dashboards and runbooks; keep LLM summaries advisory, redact sensitive data and test fallback/timeouts.
 - [ ] Define service indicators, error budgets and escalation/incident workflow; rehearse a failed dependency and restoration.
 
-**Verified progress:** [PR #116](https://github.com/CoreyLeath-code/SentinelAI/pull/116) merged with 11/11 reported workflows, including passing [native HTTP and PostgreSQL versioned drift persistence](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48147899029). Phase 4 remains open; incident correlation, operator lifecycle and notification acceptance require further evidence.
+**Verified progress:** [PR #116](https://github.com/CoreyLeath-code/SentinelAI/pull/116) merged with 11/11 reported workflows, including passing [native HTTP and PostgreSQL versioned drift persistence](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48147899029). [PR #117](https://github.com/CoreyLeath-code/SentinelAI/pull/117) merged with 11/11 reported workflows, including passing [incident correlation and restricted dashboard/TLS contracts](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48149383043). Phase 4 remains open; operator lifecycle and notification acceptance require further evidence.
 
 **Exit:** a synthetic drift event generates a persisted alert, observable notification and acknowledgment; fault drill records diagnosis and recovery.
 
