@@ -1,0 +1,205 @@
+rule_files:
+  - service.rules.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="drift-engine",instance="test:8080"}'
+        values: '0+0x6 1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelServiceScrapeDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: drift-engine
+              instance: test:8080
+            exp_annotations:
+              summary: "Core service metrics target unavailable"
+      - eval_time: 12m
+        alertname: SentinelServiceScrapeDown
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'nginx_up{job="ingestion-load-balancer",instance="test:8080"}'
+        values: '0+0x6 1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIngestionGatewayDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: ingestion-load-balancer
+              instance: test:8080
+            exp_annotations:
+              summary: "NGINX exporter cannot reach ingestion gateway"
+      - eval_time: 12m
+        alertname: SentinelIngestionGatewayDown
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_ingestion_warehouse_ready{job="ingestion-service",instance="test:8080"}'
+        values: '0+0x6 1+0x8'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIngestionWarehouseUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: ingestion-service
+              instance: test:8080
+            exp_annotations:
+              summary: "Ingestion warehouse readiness query failed"
+      - eval_time: 12m
+        alertname: SentinelIngestionWarehouseUnavailable
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="200"}'
+        values: '0+48x6 420+60x8'
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="503"}'
+        values: '0+12x6 72+0x9'
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="401"}'
+        values: '0+600x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOperationErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: ingestion-service
+            exp_annotations:
+              summary: "Server error ratio exceeds five percent"
+      - eval_time: 12m
+        alertname: SentinelOperationErrorRateHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'drift_http_requests_total{job="drift-engine",instance="test",code="200"}'
+        values: '0+48x6 420+60x8'
+      - series: 'drift_http_requests_total{job="drift-engine",instance="test",code="503"}'
+        values: '0+12x6 72+0x9'
+      - series: 'drift_http_requests_total{job="drift-engine",instance="test",code="401"}'
+        values: '0+600x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOperationErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: drift-engine
+            exp_annotations:
+              summary: "Server error ratio exceeds five percent"
+      - eval_time: 12m
+        alertname: SentinelOperationErrorRateHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'llm_guard_http_requests_total{job="llm-guard",instance="test",code="200"}'
+        values: '0+48x6 420+60x8'
+      - series: 'llm_guard_http_requests_total{job="llm-guard",instance="test",code="503"}'
+        values: '0+12x6 72+0x9'
+      - series: 'llm_guard_http_requests_total{job="llm-guard",instance="test",code="401"}'
+        values: '0+600x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOperationErrorRateHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: llm-guard
+            exp_annotations:
+              summary: "Server error ratio exceeds five percent"
+      - eval_time: 12m
+        alertname: SentinelOperationErrorRateHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="503"}'
+        values: '0+1x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOperationErrorRateHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'ingestion_http_request_seconds_bucket{job="ingestion-service",instance="test",le="0.5"}'
+        values: '0+0x6 60+60x8'
+      - series: 'ingestion_http_request_seconds_bucket{job="ingestion-service",instance="test",le="1"}'
+        values: '0+60x15'
+      - series: 'ingestion_http_request_seconds_bucket{job="ingestion-service",instance="test",le="+Inf"}'
+        values: '0+60x15'
+      - series: 'ingestion_http_request_seconds_count{job="ingestion-service",instance="test"}'
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOperationLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: ingestion-service
+            exp_annotations:
+              summary: "Operation p95 latency exceeds reference threshold"
+      - eval_time: 12m
+        alertname: SentinelOperationLatencyHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'drift_http_request_seconds_bucket{job="drift-engine",instance="test",le="1"}'
+        values: '0+0x6 60+60x8'
+      - series: 'drift_http_request_seconds_bucket{job="drift-engine",instance="test",le="2.5"}'
+        values: '0+60x15'
+      - series: 'drift_http_request_seconds_bucket{job="drift-engine",instance="test",le="+Inf"}'
+        values: '0+60x15'
+      - series: 'drift_http_request_seconds_count{job="drift-engine",instance="test"}'
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOperationLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: drift-engine
+            exp_annotations:
+              summary: "Operation p95 latency exceeds reference threshold"
+      - eval_time: 12m
+        alertname: SentinelOperationLatencyHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'llm_guard_http_request_seconds_bucket{job="llm-guard",instance="test",le="10"}'
+        values: '0+0x6 60+60x8'
+      - series: 'llm_guard_http_request_seconds_bucket{job="llm-guard",instance="test",le="20"}'
+        values: '0+60x15'
+      - series: 'llm_guard_http_request_seconds_bucket{job="llm-guard",instance="test",le="+Inf"}'
+        values: '0+60x15'
+      - series: 'llm_guard_http_request_seconds_count{job="llm-guard",instance="test"}'
+        values: '0+60x15'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOperationLatencyHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: llm-guard
+            exp_annotations:
+              summary: "Operation p95 latency exceeds reference threshold"
+      - eval_time: 12m
+        alertname: SentinelOperationLatencyHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'drift_detected_total{job="drift-engine",instance="test"}'
+        values: '0 1+1x5 6+0x9'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelDriftDetected
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: drift-engine
+            exp_annotations:
+              summary: "Drift detected in recent observation traffic"
+      - eval_time: 12m
+        alertname: SentinelDriftDetected
+        exp_alerts: []

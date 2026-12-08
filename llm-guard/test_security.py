@@ -5,6 +5,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 import app as guard
 
@@ -27,6 +28,21 @@ class GuardSecurity(unittest.TestCase):
             duplicate = [("Authorization", "Bearer " + self.token)] * 2
             self.assertEqual(self.client.post("/summarize", json={"log_data": "demo"}, headers=duplicate).status_code, 401)
             llm.assert_not_called()
+
+    def test_operation_http_metrics_include_auth_failures(self):
+        def count(code):
+            return REGISTRY.get_sample_value("llm_guard_http_requests_total", {"code": code}) or 0
+
+        before = {code: count(code) for code in ("401", "503")}
+        duration = REGISTRY.get_sample_value("llm_guard_http_request_seconds_count") or 0
+        with patch.dict(os.environ, {"GUARD_AUTH_MODE": "required", "GUARD_BEARER_TOKEN": "m" * 64}):
+            self.assertEqual(self.client.post("/summarize", content=b"invalid").status_code, 401)
+        with patch.dict(os.environ, {"GUARD_AUTH_MODE": "required", "GUARD_BEARER_TOKEN": ""}):
+            self.assertEqual(self.client.post("/summarize", content=b"invalid").status_code, 503)
+        self.assertEqual(self.client.get("/health").status_code, 200)
+        self.assertEqual(count("401"), before["401"] + 1)
+        self.assertEqual(count("503"), before["503"] + 1)
+        self.assertEqual(REGISTRY.get_sample_value("llm_guard_http_request_seconds_count"), duration + 2)
 
     def test_fail_closed_configuration(self):
         with patch.dict(os.environ, {"GUARD_BEARER_TOKEN": ""}):

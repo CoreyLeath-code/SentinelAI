@@ -528,3 +528,7 @@ The optional Alertmanager overlay forwards grouped Prometheus firing and resolve
 ### Durable incident notifications
 
 New incident lifecycle events enqueue transactional notification intents, delivered by a leased worker to an authenticated local durable receipt endpoint. See [incident notification reference setup](docs/incident-notifications.md).
+
+### Service health monitoring
+
+Reference Prometheus profiles evaluate service scrape health, gateway and warehouse readiness, operation error ratios, p95 latency and drift detection. See [service monitoring and triage](docs/service-monitoring.md).

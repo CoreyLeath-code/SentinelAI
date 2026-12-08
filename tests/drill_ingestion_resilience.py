@@ -57,8 +57,20 @@ def sql(query):
                    "-v", "ON_ERROR_STOP=1", "-Atc", query)
 
 
+def assert_warehouse_metric(expected):
+    replicas = compose("ps", "-q", "ingestion-service").splitlines()
+    assert replicas, "no running ingestion replica"
+    for replica in replicas:
+        metrics = subprocess.check_output(
+            ["docker", "exec", replica, "wget", "-T", "8", "-qO-", "http://127.0.0.1:8080/metrics"],
+            text=True, timeout=12,
+        )
+        assert f"sentinel_ingestion_warehouse_ready {expected}" in metrics.splitlines(), expected
+
+
 def main():
     ready()
+    assert_warehouse_metric(1)
     ids = [f"resilience-ci-{i:03d}" for i in range(24)]
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
         list(pool.map(accept, ids[:12]))
@@ -85,8 +97,11 @@ def main():
     compose("stop", "postgres")
     status, _ = send("resilience-ci-outage")
     assert status in (502, 503, 504), status
+    assert_warehouse_metric(0)
     compose("start", "postgres")
     ready()
+    assert_warehouse_metric(1)
+    print("Warehouse readiness metric verified healthy, unavailable, recovered", flush=True)
     assert sql("SELECT count(*) FROM public.inference_logs WHERE event_id='resilience-ci-outage'") == "0"
     accept("resilience-ci-outage")
     with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:

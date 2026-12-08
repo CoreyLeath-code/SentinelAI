@@ -1,0 +1,53 @@
+groups:
+  - name: sentinel-service-health
+    rules:
+      - record: sentinel:operation_requests:rate5m
+        expr: sum by(job) (rate(ingestion_http_requests_total{code=~"2..|5.."}[5m]) or rate(drift_http_requests_total{code=~"2..|5.."}[5m]) or rate(llm_guard_http_requests_total{code=~"2..|5.."}[5m]))
+      - record: sentinel:operation_errors:rate5m
+        expr: sum by(job) (rate(ingestion_http_requests_total{code=~"5.."}[5m]) or rate(drift_http_requests_total{code=~"5.."}[5m]) or rate(llm_guard_http_requests_total{code=~"5.."}[5m])) or (0 * sentinel:operation_requests:rate5m)
+      - record: sentinel:operation_latency_p95_seconds:rate5m
+        expr: histogram_quantile(0.95, sum by(job,le) (rate(ingestion_http_request_seconds_bucket[5m]) or rate(drift_http_request_seconds_bucket[5m]) or rate(llm_guard_http_request_seconds_bucket[5m])))
+      - record: sentinel:operation_latency_samples:rate5m
+        expr: sum by(job) (rate(ingestion_http_request_seconds_count[5m]) or rate(drift_http_request_seconds_count[5m]) or rate(llm_guard_http_request_seconds_count[5m]))
+      - alert: SentinelServiceScrapeDown
+        expr: up{job=~"ingestion-service|ingestion-load-balancer|drift-engine|llm-guard"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Core service metrics target unavailable"
+      - alert: SentinelIngestionGatewayDown
+        expr: nginx_up{job="ingestion-load-balancer"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "NGINX exporter cannot reach ingestion gateway"
+      - alert: SentinelIngestionWarehouseUnavailable
+        expr: sentinel_ingestion_warehouse_ready{job="ingestion-service"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Ingestion warehouse readiness query failed"
+      - alert: SentinelOperationErrorRateHigh
+        expr: (sentinel:operation_errors:rate5m / sentinel:operation_requests:rate5m > 0.05) and (sentinel:operation_requests:rate5m * 300 >= 20)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Server error ratio exceeds five percent"
+      - alert: SentinelOperationLatencyHigh
+        expr: ((sentinel:operation_latency_p95_seconds:rate5m{job="ingestion-service"} > 0.5) or (sentinel:operation_latency_p95_seconds:rate5m{job="drift-engine"} > 2) or (sentinel:operation_latency_p95_seconds:rate5m{job="llm-guard"} > 10)) and (sentinel:operation_latency_samples:rate5m * 300 >= 20)
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Operation p95 latency exceeds reference threshold"
+      - alert: SentinelDriftDetected
+        expr: sum by(job) (increase(drift_detected_total{job="drift-engine"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Drift detected in recent observation traffic"
