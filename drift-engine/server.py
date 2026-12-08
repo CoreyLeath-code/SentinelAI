@@ -5,6 +5,7 @@ import json
 import math
 import os
 import subprocess
+import time
 from datetime import timedelta, timezone
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
@@ -100,6 +101,38 @@ class ServiceAuth:
 
 
 app.add_middleware(ServiceAuth)
+
+HTTP_REQUESTS = Counter("drift_http_requests_total", "Operation requests by HTTP response code", ["code"])
+HTTP_DURATION = Histogram("drift_http_request_seconds", "Operation request duration including authentication")
+
+
+class OperationMetrics:
+    """Observe only the fixed operation route; never label by request data."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/drift" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        started = time.monotonic()
+        code = 500
+
+        async def observe(message):
+            nonlocal code
+            if message["type"] == "http.response.start":
+                code = message["status"]
+            await send(message)
+
+        try:
+            await self.app(scope, receive, observe)
+        finally:
+            HTTP_REQUESTS.labels(code=str(code) if 100 <= code <= 599 else "other").inc()
+            HTTP_DURATION.observe(time.monotonic() - started)
+
+
+app.add_middleware(OperationMetrics)
 
 
 @app.exception_handler(RequestValidationError)
