@@ -77,7 +77,7 @@ func claimOutboxBatch(ctx context.Context,database *sql.DB) ([]outboxDelivery,er
 		WITH candidates AS MATERIALIZED (
 			SELECT event_id, octet_length(payload) AS bytes, next_attempt_at, created_at
 			FROM public.firehose_outbox
-			WHERE dead_lettered_at IS NULL AND attempts < 10 AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<=now())
+			WHERE dead_lettered_at IS NULL AND attempts < $4::integer AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<=now())
 			ORDER BY next_attempt_at,created_at,event_id
 			FOR UPDATE SKIP LOCKED LIMIT $2::integer
 		), sized AS (
@@ -88,7 +88,7 @@ func claimOutboxBatch(ctx context.Context,database *sql.DB) ([]outboxDelivery,er
 		SET lease_token=$1,lease_until=now()+interval '60 seconds',
 		    attempts=least(o.attempts,999999)+1
 		FROM sized WHERE o.event_id=sized.event_id AND sized.running_bytes <= $3::bigint
-		RETURNING o.event_id,o.payload,o.attempts`,token,outboxBatchRecords,outboxBatchBytes)
+		RETURNING o.event_id,o.payload,o.attempts`,token,outboxBatchRecords,outboxBatchBytes,maxOutboxAttempts)
 	if err!=nil {return nil,err}
 	defer rows.Close()
 	items:=make([]outboxDelivery,0,outboxBatchRecords)
