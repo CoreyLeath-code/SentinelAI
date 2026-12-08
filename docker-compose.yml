@@ -122,11 +122,23 @@ services:
       INGESTION_URL:    ${INGESTION_URL:-http://ingestion-load-balancer:8080}
       DRIFT_ENGINE_URL: ${DRIFT_ENGINE_URL:-http://drift-engine:7070}
       LLM_GUARD_URL:    ${LLM_GUARD_URL:-http://llm-guard:8000}
-    ports:
-      - "${SENTINELAI_BIND_ADDRESS:-127.0.0.1}:8501:8501"
+    expose:
+      - "8501"
     depends_on:
       postgres:
         condition: service_healthy
+
+  # Browser access must pass the authenticated gateway; no direct host port.
+  dashboard-gateway:
+    image: nginx:1.27.5-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8501:8501"
+    volumes:
+      - ./nginx/dashboard.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/dashboard-auth:/run/dashboard-auth:ro
+    depends_on:
+      - streamlit-dashboard
 
   # ── Prometheus ───────────────────────────────────────────────────────────
   prometheus:
