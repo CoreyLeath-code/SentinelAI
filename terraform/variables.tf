@@ -37,3 +37,20 @@ variable "telemetry_bucket_force_destroy" {
   type        = bool
   default     = false
 }
+
+variable "eks_workload_identity" {
+  description = "Existing same-account EKS IAM OIDC provider ARN and namespace for sentinel-outbox-worker; null disables IRSA."
+  type = object({
+    provider_arn = string
+    namespace    = string
+  })
+  default = null
+
+  validation {
+    condition = var.eks_workload_identity == null ? true : (
+      can(regex("^arn:aws:iam::[0-9]{12}:oidc-provider/oidc\\.eks\\.[a-z0-9-]+\\.amazonaws\\.com/id/[A-Za-z0-9]+$", var.eks_workload_identity.provider_arn)) &&
+      can(regex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$", var.eks_workload_identity.namespace))
+    )
+    error_message = "Use an existing commercial AWS EKS OIDC provider ARN and one exact Kubernetes namespace."
+  }
+}
