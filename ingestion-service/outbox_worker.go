@@ -13,6 +13,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/firehose"
 )
 
+const maxOutboxAttempts = 10
+
 type outboxDelivery struct {
 	eventID string
 	payload []byte
@@ -46,7 +48,7 @@ func claimOutbox(ctx context.Context, database *sql.DB) (outboxDelivery, error) 
 	err = database.QueryRowContext(ctx, `
 		WITH candidate AS (
 			SELECT event_id FROM public.firehose_outbox
-			WHERE next_attempt_at <= now() AND (lease_until IS NULL OR lease_until <= now())
+			WHERE dead_lettered_at IS NULL AND attempts < 10 AND next_attempt_at <= now() AND (lease_until IS NULL OR lease_until <= now())
 			ORDER BY next_attempt_at, created_at, event_id
 			FOR UPDATE SKIP LOCKED LIMIT 1
 		)
@@ -59,10 +61,13 @@ func claimOutbox(ctx context.Context, database *sql.DB) (outboxDelivery, error) 
 }
 
 func retryOutbox(ctx context.Context, database *sql.DB, item outboxDelivery) error {
+	if item.attempts >= maxOutboxAttempts {
+		return deadLetterOutbox(ctx, database, item)
+	}
 	result, err := database.ExecContext(ctx, `
 		UPDATE public.firehose_outbox
 		SET lease_token=NULL,lease_until=NULL,next_attempt_at=now()+($3::integer * interval '1 second')
-		WHERE event_id=$1 AND lease_token=$2 AND lease_until>now()`,
+		WHERE event_id=$1 AND lease_token=$2 AND lease_until>now() AND dead_lettered_at IS NULL`,
 		item.eventID,item.token,int(retryDelay(item.attempts)/time.Second))
 	if err != nil {
 		return err
@@ -89,7 +94,7 @@ func completeOutbox(ctx context.Context, database *sql.DB, item outboxDelivery) 
 	var size int64
 	err=tx.QueryRowContext(ctx,`
 		DELETE FROM public.firehose_outbox
-		WHERE event_id=$1 AND lease_token=$2 AND lease_until>now()
+		WHERE event_id=$1 AND lease_token=$2 AND lease_until>now() AND dead_lettered_at IS NULL
 		RETURNING octet_length(payload)`,item.eventID,item.token).Scan(&size)
 	if err != nil {
 		return err
@@ -168,7 +173,7 @@ func runOutboxWorker(ctx context.Context) error {
 	database.SetMaxIdleConns(2)
 	startCtx,cancel:=context.WithTimeout(ctx,10*time.Second)
 	defer cancel()
-	rows,err:=database.QueryContext(startCtx,"SELECT event_id,lease_token,next_attempt_at FROM public.firehose_outbox LIMIT 0")
+	rows,err:=database.QueryContext(startCtx,"SELECT event_id,lease_token,next_attempt_at,dead_lettered_at FROM public.firehose_outbox LIMIT 0")
 	if err!=nil {
 		return err
 	}
