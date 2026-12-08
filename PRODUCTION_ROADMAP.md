@@ -47,12 +47,12 @@ Phase 3 implementation may proceed in parallel with unresolved Phase 2 release b
 
 ## Phase 4 — P1: Operational monitoring and incident management
 
-- [ ] Persist model/version/feature baselines and drift events with window definitions; add deduplicated alerts, acknowledgment, resolution and audit history.
+- [x] Persist model/version/feature baselines and drift events with window definitions; add deduplicated persisted incidents, acknowledgment, resolution and audit history.
 - [ ] Add Prometheus alert rules for availability, errors, latency, drift, warehouse and mirror pressure; test rule firing, notification and recovery using a local sink.
 - [ ] Add structured correlation IDs/logs, bounded-cardinality metrics, actionable dashboards and runbooks; keep LLM summaries advisory, redact sensitive data and test fallback/timeouts.
 - [ ] Define service indicators, error budgets and escalation/incident workflow; rehearse a failed dependency and restoration.
 
-**Verified progress:** [PR #116](https://github.com/CoreyLeath-code/SentinelAI/pull/116) merged with 11/11 reported workflows, including passing [native HTTP and PostgreSQL versioned drift persistence](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48147899029). [PR #117](https://github.com/CoreyLeath-code/SentinelAI/pull/117) merged with 11/11 reported workflows, including passing [incident correlation and restricted dashboard/TLS contracts](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48149383043). Phase 4 remains open; operator lifecycle and notification acceptance require further evidence.
+**Verified progress:** [PR #116](https://github.com/CoreyLeath-code/SentinelAI/pull/116) merged with 11/11 reported workflows, including passing [native HTTP and PostgreSQL versioned drift persistence](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48147899029). [PR #117](https://github.com/CoreyLeath-code/SentinelAI/pull/117) merged with 11/11 reported workflows, including passing [incident correlation and restricted dashboard/TLS contracts](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48149383043). [PR #118](https://github.com/CoreyLeath-code/SentinelAI/pull/118) merged with 11/11 reported workflows and passing [operator lifecycle and transactional audit contract](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48150584530). Phase 4 remains open pending notification delivery, monitoring coverage, runbooks and fault drill acceptance.
 
 **Exit:** a synthetic drift event generates a persisted alert, observable notification and acknowledgment; fault drill records diagnosis and recovery.
 
