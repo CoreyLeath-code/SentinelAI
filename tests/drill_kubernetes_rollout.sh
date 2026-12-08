@@ -19,7 +19,7 @@ cleanup() {
     kubectl -n "$namespace" logs -l app.kubernetes.io/name=sentinel --all-containers --tail=40 || true
   fi
   kind delete cluster --name "$cluster" || true
-  docker rm -f "$database" "$registry" >/dev/null 2>&1 || true
+  docker rm -fv "$database" "$registry" >/dev/null 2>&1 || true
   rm -rf "$work"
   exit "$rc"
 }
