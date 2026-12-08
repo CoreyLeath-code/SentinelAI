@@ -76,7 +76,7 @@ The Streamlit dashboard now uses an authenticated NGINX gateway on loopback port
 
 The four reference application images run as UID/GID 10001. Compose drops all Linux capabilities, enables no-new-privileges, uses read-only root filesystems and bounded temporary storage, and sets per-service memory and PID limits. The drift service no longer receives unused database credentials. The dashboard gateway has a separate edge network; the dashboard itself remains connected to the trusted backend network.
 
-The [Container Runtime Security workflow](.github/workflows/container-security.yml) asserts these runtime properties and collects image-specific HIGH/CRITICAL vulnerability inventories and CycloneDX SBOMs. PR scans report individual HIGH/CRITICAL findings; the tag-triggered release workflow now requires the same candidate scan policy in enforcing mode, blocking publication when findings or invalid evidence remain. Python/GCC/Go builder digests and the Trivy scanner digest are pinned from observed CI builds. The Alpine runtime digest is now pinned from observed CI; the updated Go 1.26.10 builder still needs digest verification. See [image vulnerability remediation](docs/image-vulnerability-remediation.md) for observed baseline counts, targeted updates and remaining findings. The release currently rebuilds its published ingestion image; exact scanned-image promotion, remaining action pins and broader service isolation remain pending.
+The [Container Runtime Security workflow](.github/workflows/container-security.yml) asserts these runtime properties and collects image-specific HIGH/CRITICAL vulnerability inventories and CycloneDX SBOMs. PR scans report individual HIGH/CRITICAL findings; the tag-triggered release workflow now requires the same candidate scan policy in enforcing mode, blocking publication when findings or invalid evidence remain. Python/GCC/Go builder digests and the Trivy scanner digest are pinned from observed CI builds. The Alpine runtime digest is now pinned from observed CI; the updated Go 1.26.10 builder digest is verified and pinned. See [image vulnerability remediation](docs/image-vulnerability-remediation.md) for observed baseline counts, targeted updates and remaining findings. The release currently rebuilds its published ingestion image; exact scanned-image promotion, remaining action pins and broader service isolation remain pending.
 
 ## Drift input contract
 
@@ -431,7 +431,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 | 6. Performance and quality evidence | P1 | Planned |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Next priority:** Phase 2 — validate vulnerability remediation with new image scans and complete remaining TLS, database roles and network isolation. See the roadmap for verified Phase 1 evidence.
+**Next priority:** Phase 2 — verify remaining Python packaging remediation, evaluate unresolved base OS findings and complete remaining TLS, database roles and network isolation. See the roadmap for verified Phase 1 evidence.
 
 ---
 
