@@ -106,6 +106,38 @@ def delivery(directory, account, project, call=aws, clock=time.monotonic, sleep=
     raise RuntimeError("delivery polling deadline exceeded")
 
 
+EXPECTED_RESOURCES = {
+    "aws_s3_bucket.sentinel_logs",
+    "aws_s3_bucket_public_access_block.sentinel_logs",
+    "aws_s3_bucket_ownership_controls.sentinel_logs",
+    "aws_s3_bucket_versioning.sentinel_logs",
+    "aws_s3_bucket_server_side_encryption_configuration.sentinel_logs",
+    "aws_s3_bucket_lifecycle_configuration.sentinel_logs",
+    "aws_s3_bucket_policy.transport",
+    "aws_ecr_repository.sentinel_repo",
+    "aws_cloudwatch_log_group.firehose",
+    "aws_cloudwatch_log_stream.firehose",
+    "aws_iam_role.firehose",
+    "aws_iam_role_policy.firehose_delivery",
+    "aws_iam_policy.firehose_writer",
+    "aws_kinesis_firehose_delivery_stream.sentinel_telemetry",
+}
+
+
+def verify_plan(plan, account, project):
+    resources = {item["address"]: item["change"] for item in plan["resource_changes"]
+                 if item["mode"] == "managed"}
+    require(set(resources) == EXPECTED_RESOURCES, "unexpected planned resources")
+    require(all(change["actions"] == ["create"] for change in resources.values()),
+            "only new resources may be created")
+    bucket = resources["aws_s3_bucket.sentinel_logs"]["after"]
+    require(bucket["bucket"] == f"{project}-telemetry-{account}-{REGION}",
+            "planned bucket identity mismatch")
+    require(bucket["force_destroy"] is True, "disposable bucket cleanup not enabled")
+    stream = resources["aws_kinesis_firehose_delivery_stream.sentinel_telemetry"]["after"]
+    require(stream["name"] == project + "-telemetry", "planned stream identity mismatch")
+
+
 def lifecycle(directory, account, project, run=command, smoke=delivery):
     require(re.fullmatch(r"sentinel-smoke-[0-9a-f]{12}", project), "invalid disposable project")
     variables = [
@@ -115,6 +147,7 @@ def lifecycle(directory, account, project, run=command, smoke=delivery):
     ]
     run(["terraform", "init", "-backend=false", "-input=false"], directory, 180)
     run(["terraform", "plan", "-input=false", "-out=smoke.plan", *variables], directory, 180)
+    verify_plan(json.loads(run(["terraform", "show", "-json", "smoke.plan"], directory, 60)), account, project)
     # Only this newly created isolated state can be destroyed. Always retain
     # the directory so an operator can recover after interrupted cleanup.
     try:
