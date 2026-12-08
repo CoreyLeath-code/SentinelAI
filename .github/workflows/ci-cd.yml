@@ -734,3 +734,49 @@ jobs:
       - name: Remove disposable monitoring data
         if: always()
         run: docker compose down --volumes
+
+  operational-incident-drill:
+    name: End-to-end operational incident and recovery drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      PYTHONPATH: monitoring:drift-engine
+      POSTGRES_PASSWORD: ci-only-drift-admin-password
+      DATABASE_URL: postgres://sentinel:ci-only-drift-admin-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      DRIFT_DB_PASSWORD: ci-only-drift-role-password
+      TEST_DRIFT_DATABASE_URL: postgres://sentinel_drift:ci-only-drift-role-password@127.0.0.1:5432/sentinel?sslmode=disable
+      INCIDENT_OPERATOR_DB_PASSWORD: ci-only-incident-operator-password
+      TEST_INCIDENT_OPERATOR_URL: postgres://sentinel_incident_operator:ci-only-incident-operator-password@127.0.0.1:5432/sentinel?sslmode=disable
+      INCIDENT_NOTIFICATION_WORKER_PASSWORD: ci-only-notification-worker-password
+      INCIDENT_NOTIFICATION_RECEIVER_PASSWORD: ci-only-notification-receiver-password
+      TEST_NOTIFICATION_WORKER_URL: postgres://sentinel_notification_worker:ci-only-notification-worker-password@127.0.0.1:5432/sentinel?sslmode=disable
+      TEST_NOTIFICATION_RECEIVER_URL: postgres://sentinel_notification_receiver:ci-only-notification-receiver-password@127.0.0.1:5432/sentinel?sslmode=disable
+      TEST_DRIFT_OWNER_URL: postgres://sentinel:ci-only-drift-admin-password@127.0.0.1:5432/sentinel?sslmode=disable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install native API test dependencies
+        run: python -m pip install -r drift-engine/requirements.txt httpx
+      - name: Provision disposable drift warehouse
+        run: |
+          docker compose up -d --wait postgres
+          docker compose exec -T -e DRIFT_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/drift.sql
+          docker compose exec -T -e DRIFT_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/drift.sql
+          docker compose exec -T -e INCIDENT_OPERATOR_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_operator.sql
+          docker compose exec -T -e INCIDENT_OPERATOR_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_operator.sql
+          docker compose exec -T -e INCIDENT_NOTIFICATION_WORKER_PASSWORD -e INCIDENT_NOTIFICATION_RECEIVER_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_notifications.sql
+          docker compose exec -T -e INCIDENT_NOTIFICATION_WORKER_PASSWORD -e INCIDENT_NOTIFICATION_RECEIVER_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_notifications.sql
+      - name: Rehearse native drift, durable notification and warehouse recovery
+        shell: bash
+        run: python tests/drill_operational_incident.py | tee operational-drill.log
+      - name: Inspect disposable warehouse diagnostics
+        if: failure()
+        run: docker compose logs --no-color --tail=100 postgres
+      - name: Clean up disposable warehouse
+        if: always()
+        run: docker compose down --volumes
