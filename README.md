@@ -480,3 +480,7 @@ The Guard sends only allowlisted coarse incident signals to Ollama instead of ra
 ### Ingestion durability contract
 
 See [ingestion durability](docs/ingestion-durability.md): POST /log acknowledges only successful PostgreSQL inserts, rejects invalid telemetry, and returns 503 when storage is unavailable. Snowflake ingestion is unsupported pending a real persistent integration.
+
+### Idempotent telemetry ingestion
+
+Clients may provide a stable `event_id` with each telemetry request. Identical retries return the same ID without duplicate primary inserts; changed payloads with the same ID return HTTP 409. See [event identity and migration](docs/event-identity.md) before upgrading an existing PostgreSQL volume.
