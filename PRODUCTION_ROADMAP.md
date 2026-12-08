@@ -63,6 +63,8 @@ Phase 3 implementation may proceed in parallel with unresolved Phase 2 release b
 - [ ] Validate Terraform and least-privilege workload identity; create opt-in, budget-bounded live Firehose-to-S3 smoke test with disposable data/prefix, encryption and cleanup. No billable deployment in ordinary CI.
 - [ ] Provide environment-specific installation, upgrade, rollback, retention and secrets documentation.
 
+**Verified progress:** [PR #128](https://github.com/CoreyLeath-code/SentinelAI/pull/128) merged with 9/9 reported workflows and [15/15 CI jobs](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48173686367), including private Helm lint, render and input rejection. Phase 5 remains open pending live cluster validation, network-policy enforcement, backup/restore and cloud identity evidence.
+
 **Exit:** clean staging deployment, smoke tests, rollback and recovery evidence linked. Live cloud and Snowflake remain unverified until separately executed; do not claim those environments are ready without evidence.
 
 ## Phase 6 — P1: Performance and quality evidence
