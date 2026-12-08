@@ -6,6 +6,8 @@ on:
     paths:
       - "ingestion-service/**"
       - "terraform/**"
+      - "scripts/drill_aws_delivery.py"
+      - "tests/test_aws_delivery_drill.py"
       - "docker/initdb/**"
       - "docker/roles/**"
       - "monitoring/**"
@@ -16,6 +18,8 @@ on:
     paths:
       - "ingestion-service/**"
       - "terraform/**"
+      - "scripts/drill_aws_delivery.py"
+      - "tests/test_aws_delivery_drill.py"
       - "docker/initdb/**"
       - "docker/roles/**"
       - "monitoring/**"
@@ -86,6 +90,17 @@ jobs:
         env:
           AWS_EC2_METADATA_DISABLED: "true"
         run: terraform test -test-directory=tests
+
+  delivery-smoke-offline:
+    name: AWS delivery smoke safety and cleanup contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Exercise mocked delivery and cleanup without AWS access
+        run: python3 -m unittest discover -s tests -p 'test_aws_delivery_drill.py' -v
 
   outbox-worker:
     name: PostgreSQL durable delivery worker contract
