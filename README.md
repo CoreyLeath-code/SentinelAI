@@ -496,3 +496,7 @@ The optional transactional [outbox capture mode](docs/firehose-outbox.md) persis
 ### Dead-letter recovery
 
 Durable delivery quarantines unconfirmed events after ten claimed attempts. A separately authorized operator may replay a specific event ID; dead letters remain subject to the shared bounded outbox budget. See [operator recovery procedure](docs/firehose-outbox.md).
+
+### Recovery audit and retention
+
+Migration 006 retains metadata-only recovery history after outbox settlement. Explicit operator-confirmed discard is age-gated, and optional owner-only audit pruning is bounded. See [retention and recovery history](docs/firehose-outbox.md#retention-and-recovery-history). No automatic payload deletion is enabled.

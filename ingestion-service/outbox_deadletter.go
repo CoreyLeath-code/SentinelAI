@@ -61,3 +61,25 @@ func runOutboxReplay(ctx context.Context, eventID string) error {
 	if !replayed {return errors.New("no matching dead letter")}
 	return nil
 }
+
+
+func discardExpiredOutboxEvent(ctx context.Context, database *sql.DB, eventID string) (bool,error) {
+	if !validEventID(eventID) {return false,errors.New("invalid event identity")}
+	var discarded bool
+	err:=database.QueryRowContext(ctx,"SELECT public.discard_expired_firehose_event($1)",eventID).Scan(&discarded)
+	return discarded,err
+}
+
+func runOutboxDiscard(ctx context.Context,eventID string) error {
+	dsn:=os.Getenv("OUTBOX_OPERATOR_DATABASE_URL")
+	if dsn=="" || !validEventID(eventID) {return errors.New("operator database URL and valid event identity required")}
+	database,err:=sql.Open("postgres",dsn)
+	if err!=nil {return err}
+	defer database.Close()
+	ctx,cancel:=context.WithTimeout(ctx,10*time.Second)
+	defer cancel()
+	discarded,err:=discardExpiredOutboxEvent(ctx,database,eventID)
+	if err!=nil {return err}
+	if !discarded {return errors.New("no matching expired dead letter")}
+	return nil
+}
