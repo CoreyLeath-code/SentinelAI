@@ -116,13 +116,14 @@ func TestOutboxWorkerPostgres(t *testing.T) {
 type mixedBatchPublisher struct {
 	items []outboxDelivery
 	failAll bool
+	allSuccess bool
 }
 
 func (p *mixedBatchPublisher) publishBatch(_ context.Context, items []outboxDelivery) ([]bool,error) {
 	p.items=append([]outboxDelivery(nil),items...)
 	if p.failAll {return nil,errors.New("simulated ambiguous request")}
 	success:=make([]bool,len(items))
-	for i,item:=range items {success[i]=item.eventID=="batch-ci-a"}
+	for i,item:=range items {success[i]=p.allSuccess || item.eventID=="batch-ci-a"}
 	return success,nil
 }
 
@@ -173,4 +174,10 @@ func TestOutboxBatchPostgres(t *testing.T) {
 	if worked,err:=deliverBatch(ctx,worker,p);!worked || err!=nil {t.Fatal("ambiguous batch not rescheduled",err)}
 	if err=owner.QueryRowContext(ctx,"SELECT pending_count,pending_bytes FROM public.firehose_outbox_budget").Scan(&pending,&bytes);err!=nil || pending!=3 || bytes!=3*maxFirehoseRecordBytes {t.Fatal("ambiguous result removed rows",err)}
 	if err=owner.QueryRowContext(ctx,"SELECT count(*) FROM public.firehose_outbox WHERE lease_token IS NULL AND next_attempt_at>now()").Scan(&count);err!=nil || count!=3 {t.Fatal("retry schedule missing",count,err)}
+	exec("UPDATE public.firehose_outbox SET next_attempt_at=now()")
+	p.failAll=false
+	p.allSuccess=true
+	if worked,err:=deliverBatch(ctx,worker,p);!worked || err!=nil {t.Fatal("batch cleanup delivery failed",err)}
+	if err=owner.QueryRowContext(ctx,"SELECT count(*) FROM public.firehose_outbox").Scan(&count);err!=nil || count!=0 {t.Fatal("batch not drained",count,err)}
+
 }

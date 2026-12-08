@@ -77,7 +77,7 @@ func claimOutboxBatch(ctx context.Context,database *sql.DB) ([]outboxDelivery,er
 		WITH candidates AS MATERIALIZED (
 			SELECT event_id, octet_length(payload) AS bytes, next_attempt_at, created_at
 			FROM public.firehose_outbox
-			WHERE next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<=now())
+			WHERE dead_lettered_at IS NULL AND attempts < $4::integer AND next_attempt_at<=now() AND (lease_until IS NULL OR lease_until<=now())
 			ORDER BY next_attempt_at,created_at,event_id
 			FOR UPDATE SKIP LOCKED LIMIT $2::integer
 		), sized AS (
@@ -88,7 +88,7 @@ func claimOutboxBatch(ctx context.Context,database *sql.DB) ([]outboxDelivery,er
 		SET lease_token=$1,lease_until=now()+interval '60 seconds',
 		    attempts=least(o.attempts,999999)+1
 		FROM sized WHERE o.event_id=sized.event_id AND sized.running_bytes <= $3::bigint
-		RETURNING o.event_id,o.payload,o.attempts`,token,outboxBatchRecords,outboxBatchBytes)
+		RETURNING o.event_id,o.payload,o.attempts`,token,outboxBatchRecords,outboxBatchBytes,maxOutboxAttempts)
 	if err!=nil {return nil,err}
 	defer rows.Close()
 	items:=make([]outboxDelivery,0,outboxBatchRecords)
@@ -109,6 +109,10 @@ type batchPublisher interface {
 // unfinalized leases remain replayable. No success is assumed on request error.
 func deliverBatch(ctx context.Context,database *sql.DB,publisher batchPublisher)(bool,error) {
 	claimCtx,cancel:=context.WithTimeout(ctx,5*time.Second)
+	if err:=quarantineExhausted(claimCtx,database);err!=nil {
+		cancel()
+		return false,err
+	}
 	items,err:=claimOutboxBatch(claimCtx,database)
 	cancel()
 	if err!=nil || len(items)==0 {return false,err}
@@ -122,7 +126,7 @@ func deliverBatch(ctx context.Context,database *sql.DB,publisher batchPublisher)
 	finishCtx,finishCancel:=context.WithTimeout(context.Background(),10*time.Second)
 	defer finishCancel()
 	var result error
-	acknowledged,rescheduled:=0,0
+	acknowledged,rescheduled,deadLettered:=0,0,0
 	for i,item:=range items {
 		if finishCtx.Err()!=nil {
 			return true,errors.Join(result,finishCtx.Err())
@@ -136,10 +140,12 @@ func deliverBatch(ctx context.Context,database *sql.DB,publisher batchPublisher)
 			result=errors.Join(result,err)
 		} else if success[i] {
 			acknowledged++
+		} else if item.attempts>=maxOutboxAttempts {
+			deadLettered++
 		} else {
 			rescheduled++
 		}
 	}
-	log.Printf("outbox batch settlement: claimed=%d acknowledged=%d rescheduled=%d",len(items),acknowledged,rescheduled)
+	log.Printf("outbox batch settlement: claimed=%d acknowledged=%d rescheduled=%d dead_lettered=%d",len(items),acknowledged,rescheduled,deadLettered)
 	return true,result
 }
