@@ -789,6 +789,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Reject obsolete standalone Kubernetes manifests
+        run: test -z "$(find k8s -type f \\( -iname '*.yaml' -o -iname '*.yml' -o -iname '*.json' \\) -print)"
       - name: Render, lint and reject unsafe inputs
         shell: bash
         run: |
