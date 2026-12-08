@@ -677,7 +677,7 @@ jobs:
         shell: bash
         run: |
           stats() {
-            docker compose exec -T alert-sink python -c 'import urllib.request; print(urllib.request.urlopen("http://127.0.0.1:8080/stats",timeout=3).read().decode())'
+            docker compose exec -T alert-sink python -c 'import urllib.request; print(urllib.request.urlopen("http://alert-sink:8080/stats",timeout=3).read().decode())'
           }
           wait_for() {
             for attempt in $(seq 1 100); do
@@ -689,7 +689,7 @@ jobs:
           }
           wait_for 'import json,sys; s=json.load(sys.stdin); assert s["firing"]==1 and s["failures"]==1 and s["resolved"]==0 and s["requests"]>=2'
           echo "Firing webhook retried and accepted"
-          docker compose exec -T alert-fixture sh -c 'printf 0 > /tmp/alert-fixture-value'
+          docker compose exec -T alert-fixture python -c 'import urllib.request; r=urllib.request.urlopen(urllib.request.Request("http://alert-fixture:8080/clear", data=b"", method="POST"),timeout=5); assert r.status==204'
           wait_for 'import json,sys; s=json.load(sys.stdin); assert s["firing"]==1 and s["resolved"]==1 and s["failures"]==1'
           echo "Resolved webhook accepted"
           stats
