@@ -144,13 +144,15 @@ smoke() {
   return "$rc"
 }
 smoke initial
-helm upgrade "$release" helm/sentinel -n "$namespace" -f "$work/values.yaml" --set services.ingestion.replicas=3 --atomic --wait --timeout 5m
+helm upgrade "$release" helm/sentinel -n "$namespace" -f "$work/values.yaml" --set services.ingestion.replicas=3 --set rolloutToken=upgraded --atomic --wait --timeout 5m
 rollout
 test "$(kubectl -n "$namespace" get deploy staging-ingestion -o jsonpath='{.status.readyReplicas}')" = 3
+test "$(kubectl -n "$namespace" get deploy staging-drift -o jsonpath='{.spec.template.metadata.annotations.sentinelai\\.io/rollout-token}')" = upgraded
 smoke upgraded
 helm rollback "$release" 1 -n "$namespace" --wait --timeout 5m
 rollout
 test "$(kubectl -n "$namespace" get deploy staging-ingestion -o jsonpath='{.status.readyReplicas}')" = 2
+test "$(kubectl -n "$namespace" get deploy staging-drift -o jsonpath='{.spec.template.metadata.annotations.sentinelai\\.io/rollout-token}')" = initial
 smoke rolled-back
 # Each stage must persist one unique event; retries must not duplicate writes.
 test "$(docker exec "$database" psql -X -U sentinel -d sentinel -Atc "SELECT count(*) FROM public.inference_logs WHERE event_id LIKE 'kube-ci-%'")" = 3
