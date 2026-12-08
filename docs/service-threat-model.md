@@ -18,9 +18,9 @@ Scope: reference Docker Compose services; not a production authorization or an e
 
 - Use independent randomly generated service credentials, injected through environment-specific secret management; never put credentials in source, logs or telemetry. Rotate each independently by updating its service and authorized callers.
 - Never use local auth mode outside an isolated synthetic-data development environment.
-- Do not publish service/metrics/database ports on untrusted interfaces. Dashboard HTTPS overlay is provided; production still requires verified TLS termination for the remaining APIs, network policies, operator identity lifecycle and least-privilege DB roles. The local Compose network remains a shared trust boundary.
+- Do not publish service/metrics/database ports on untrusted interfaces. Dashboard HTTPS overlay is provided; production still requires verified TLS termination for the remaining APIs, network policies, operator identity lifecycle and least-privilege DB roles. The dashboard gateway is separated from the backend network; the application network remains a shared trust boundary. Four application containers use non-root users, read-only filesystems, dropped capabilities and resource limits; third-party services are not covered by these application settings.
 - Shared service tokens authenticate a service capability, not an individual identity, tenant or fine-grained RBAC. Multi-tenant authorization is not implemented.
 - Never execute actions based on LLM summaries. Prompt injection remains possible; review output and avoid sending sensitive logs to unapproved model endpoints.
-- Review dependency and container scans, credential rotation, exception handling and incident response before release.
+- Review dependency and container scans, credential rotation, exception handling and incident response before release. Initial image scans produce vulnerability inventories and SBOMs; report-only scanning is not a passing vulnerability gate. Base image digest pinning and review of high/critical findings remain mandatory.
 
 Evidence for completed controls belongs in the production roadmap after merged PRs and passing tests. This document records gaps explicitly rather than declaring them remediated.
