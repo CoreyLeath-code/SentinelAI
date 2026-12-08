@@ -1,0 +1,6 @@
+# Apply after the standard segmented profile and alerting overlay.
+# Keep Prometheus off the unsegmented default network.
+services:
+  prometheus:
+    networks: !override [ingestion-plane, drift-plane, guard-plane, exporter-metrics, monitoring-plane, alert-delivery]
+    ports: !reset []
