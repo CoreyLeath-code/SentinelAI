@@ -12,9 +12,13 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=cpp-builder /app/drift_engine ./drift_engine
 COPY server.py requirements.txt ./
-RUN python -m pip install --no-cache-dir --upgrade pip setuptools "wheel>=0.46.2" \
+RUN python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" "wheel>=0.46.2" \
     && python -m pip install --no-cache-dir -r requirements.txt \
     && python -m pip check
+
+# Runtime images do not bootstrap new Python environments. Remove stale bundled bootstrap wheels.
+RUN rm -rf /usr/local/lib/python3.11/ensurepip/_bundled \
+    && python -c 'from importlib.metadata import version; from pathlib import Path; print("Runtime setuptools:", version("setuptools")); assert not Path("/usr/local/lib/python3.11/ensurepip/_bundled").exists()'
 
 RUN groupadd --gid 10001 sentinel && useradd --uid 10001 --gid 10001 --no-create-home sentinel
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
