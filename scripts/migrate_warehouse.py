@@ -29,7 +29,7 @@ def migrations(directory):
                    for line in body[:begin.start()].splitlines()):
                 raise ValueError("unexpected SQL before BEGIN: " + path.name)
             body = body[begin.end():end.start()]
-        if re.search(r"(?mi)^\s*(?:BEGIN|COMMIT|ROLLBACK|END|ABORT|START TRANSACTION|PREPARE TRANSACTION)\s*;", body):
+        if re.search(r"(?mi)^\s*(?:BEGIN|COMMIT|ROLLBACK|ABORT|START TRANSACTION|PREPARE TRANSACTION)\s*;", body):
             raise ValueError("additional transaction boundary: " + path.name)
         if re.search(r"(?m)^\s*\\", body):
             raise ValueError("psql metacommand not supported: " + path.name)
