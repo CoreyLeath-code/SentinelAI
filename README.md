@@ -489,6 +489,6 @@ Clients may provide a stable `event_id` with each telemetry request. Identical r
 
 See [shutdown and bounded mirror queues](docs/ingestion-shutdown.md) for HTTP draining, termination budgets, and best-effort Firehose behavior.
 
-### Durable Firehose outbox (capture stage)
+### Durable Firehose outbox
 
-The optional transactional [outbox capture mode](docs/firehose-outbox.md) persists pending mirror records together with primary events. Delivery is not implemented in this stage; keep capture disabled in live deployments until the worker is available.
+The optional transactional [outbox capture mode](docs/firehose-outbox.md) persists pending mirror records together with primary events. A separately configured delivery worker supports leased replay and automatic retries; keep capture disabled in live deployments pending release gates.
