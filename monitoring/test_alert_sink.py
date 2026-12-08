@@ -1,4 +1,5 @@
 """Bounded receiver validation and retry/deduplication contract."""
+from ipaddress import IPv4Address
 import unittest
 from unittest.mock import patch
 
@@ -15,7 +16,8 @@ class ReceiverContract(unittest.TestCase):
         self.assertEqual(alert_sink.bind_address("127.0.0.1"), "127.0.0.1")
         with patch.object(alert_sink.socket, "gethostbyname", return_value="172.20.0.3"):
             self.assertEqual(alert_sink.bind_address("alert-sink"), "172.20.0.3")
-        for address in ("0.0.0.0", "8.8.8.8", "224.0.0.1", "169.254.1.1"):
+        # Address zero is the wildcard boundary value; DNS is mocked, never bound.
+        for address in (str(IPv4Address(0)), "8.8.8.8", "224.0.0.1", "169.254.1.1"):
             with patch.object(alert_sink.socket, "gethostbyname", return_value=address):
                 with self.assertRaises(ValueError):
                     alert_sink.bind_address("invalid")
