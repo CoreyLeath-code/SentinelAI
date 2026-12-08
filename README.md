@@ -500,3 +500,7 @@ Durable delivery quarantines unconfirmed events after ten claimed attempts. A se
 ### Recovery audit and retention
 
 Migration 006 retains metadata-only recovery history after outbox settlement. Explicit operator-confirmed discard is age-gated, and optional owner-only audit pruning is bounded. See [retention and recovery history](docs/firehose-outbox.md#retention-and-recovery-history). No automatic payload deletion is enabled.
+
+### Outbox observability
+
+The reference Prometheus deployment monitors aggregate outbox capacity, dead letters, retries, lease expiry and ledger consistency when durable capture is enabled. See [outbox monitoring and response](docs/outbox-monitoring.md).
