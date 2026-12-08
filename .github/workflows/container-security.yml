@@ -94,6 +94,23 @@ jobs:
             --format cyclonedx --output /scan/sbom.cdx.json
           test -s scan/vulnerabilities.json
           test -s scan/sbom.cdx.json
+      - name: Compare merged Python filesystem against image inventory
+        if: matrix.service != 'ingestion-service'
+        run: |
+          # Diagnostic only: the original layered image remains the release gate.
+          rootfs="$(mktemp -d "$RUNNER_TEMP/rootfs.XXXXXX")"
+          cid="$(docker create sentinelai-audit:local)"
+          trap 'docker rm -f "$cid" >/dev/null 2>&1 || true; sudo rm -rf "$rootfs"' EXIT
+          docker export "$cid" -o "$RUNNER_TEMP/rootfs.tar"
+          sudo tar -xf "$RUNNER_TEMP/rootfs.tar" -C "$rootfs"
+          docker image inspect sentinelai-audit:local --format '{{json .RootFS.Layers}}' > scan/rootfs-layers.json
+          docker history --no-trunc --format '{{json .}}' sentinelai-audit:local > scan/image-history.jsonl
+          docker run --rm --pull=never -v "$rootfs:/rootfs:ro" -v "$PWD/scan:/scan" \
+            aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 rootfs /rootfs \
+            --scanners vuln --severity HIGH,CRITICAL --format json --output /scan/rootfs-vulnerabilities.json --exit-code 0
+          test -s scan/rootfs-vulnerabilities.json
+          echo "Merged filesystem scan (diagnostic only):"
+          python3 scripts/check_image_vulnerabilities.py scan/rootfs-vulnerabilities.json
       - name: Evaluate vulnerability policy and print findings
         run: |
           if [ "${{ inputs.enforce }}" = true ]; then
