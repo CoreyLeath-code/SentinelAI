@@ -1,0 +1,17 @@
+global:
+  resolve_timeout: 5m
+
+route:
+  receiver: local-webhook
+  group_by: [alertname, severity]
+  group_wait: 5s
+  group_interval: 15s
+  repeat_interval: 4h
+
+receivers:
+  - name: local-webhook
+    webhook_configs:
+      - url: http://alert-sink:8080/alerts
+        send_resolved: true
+        http_config:
+          follow_redirects: false
