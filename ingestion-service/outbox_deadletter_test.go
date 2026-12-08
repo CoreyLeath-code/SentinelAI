@@ -57,4 +57,9 @@ func TestOutboxDeadLetterPostgres(t *testing.T) {
 	if worked,err:=deliverBatch(ctx,worker,p);!worked || err!=nil {t.Fatal("replayed delivery failed",err)}
 	if err:=owner.QueryRowContext(ctx,"SELECT pending_count,pending_bytes FROM public.firehose_outbox_budget").Scan(&count,&bytes);err!=nil || count!=1 || bytes!=5 {t.Fatal("replay settlement capacity mismatch",count,bytes,err)}
 	if err:=owner.QueryRowContext(ctx,"SELECT count(*) FROM public.inference_logs WHERE event_id IN ('dead-ci-a','dead-ci-b')").Scan(&count);err!=nil || count!=2 {t.Fatal("primary events lost",count,err)}
+	// Drain the remaining fixture via replay, preserving test order independence.
+	if replayed,err:=replayOutboxEvent(ctx,operator,"dead-ci-b");err!=nil || !replayed {t.Fatal("second replay failed",err)}
+	if worked,err:=deliverBatch(ctx,worker,p);!worked || err!=nil {t.Fatal("second delivery failed",err)}
+	if err:=owner.QueryRowContext(ctx,"SELECT pending_count,pending_bytes FROM public.firehose_outbox_budget").Scan(&count,&bytes);err!=nil || count!=0 || bytes!=0 {t.Fatal("final ledger mismatch",count,bytes,err)}
+
 }
