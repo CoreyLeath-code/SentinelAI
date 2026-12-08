@@ -82,6 +82,11 @@ jobs:
       - name: Validate configuration
         run: terraform validate
 
+      - name: Verify encryption, IAM scope and retention with mocked AWS provider
+        env:
+          AWS_EC2_METADATA_DISABLED: "true"
+        run: terraform test -test-directory=tests
+
   outbox-worker:
     name: PostgreSQL durable delivery worker contract
     runs-on: ubuntu-latest

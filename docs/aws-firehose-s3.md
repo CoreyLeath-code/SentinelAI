@@ -23,7 +23,7 @@ The Firehose mirror intentionally does not participate in `/ready`. A temporary 
 
 Prerequisites:
 
-- Terraform 1.6+
+- Terraform 1.7+
 - AWS credentials available through the standard AWS credential chain
 - Permission to create S3, Firehose, CloudWatch Logs, IAM policy/role, and ECR resources
 
@@ -38,13 +38,13 @@ terraform apply
 
 The default configuration creates:
 
-- a private, versioned S3 bucket with SSE-S3 encryption;
-- a 30-day telemetry lifecycle policy;
-- an Amazon Data Firehose delivery stream named `sentinelai-telemetry`;
+- a private, versioned S3 bucket with SSE-S3 encryption, bucket-owner-enforced ownership, all four public-access blocks and a policy denying insecure transport;
+- a 30-day telemetry lifecycle policy and seven-day abandoned multipart upload cleanup;
+- an Amazon Data Firehose direct-PUT delivery stream named `sentinelai-telemetry`, encrypted at rest with an AWS-owned key;
 - 60-second / 5-MiB buffering with GZIP compression;
 - time-partitioned S3 keys under `inference/year=.../month=.../day=.../hour=.../`;
 - a CloudWatch log group for Firehose delivery errors;
-- a Firehose service role with only the S3 and CloudWatch permissions it needs;
+- a Firehose service role restricted to the telemetry bucket metadata, `inference/*` and `errors/*` objects, and the exact S3Delivery log stream;
 - a separate `sentinelai-firehose-writer` IAM policy granting `PutRecord` and `PutRecordBatch` to the SentinelAI workload;
 - the existing SentinelAI ECR repository, now defined in a valid Terraform `.tf` file.
 
@@ -95,3 +95,20 @@ This feature is a telemetry mirror, not a transactional dual-write guarantee. Th
 ## Cost control
 
 Firehose, S3, CloudWatch Logs, and related data transfer can incur AWS charges. The default 30-day S3 expiration and 14-day CloudWatch log retention are intended to keep a portfolio/dev deployment bounded. Review the Terraform plan and AWS pricing before leaving the stack running.
+
+
+## Offline security acceptance
+
+CI uses Terraform's mocked AWS provider to inspect the actual generated policies and resource settings, not deploy infrastructure. Run locally with Terraform 1.7 or later:
+
+```bash
+cd terraform
+terraform init -backend=false
+terraform fmt -check -recursive
+terraform validate
+terraform test -test-directory=tests
+```
+
+The security contracts check public-access blocks, bucket ownership, versioning, SSE-S3, direct-PUT Firehose encryption, TLS-only S3 requests, scoped delivery and producer permissions, service trust and lifecycle limits. They also reject invalid project names and retention settings. The default bucket cannot be force-destroyed; an operator can explicitly opt in for a disposable deployment, never for production data. The Firehose role retains the AWS-documented bucket metadata and delivery actions, including GetObject scoped to the delivery prefixes, and trusts only the Firehose service principal. See [AWS Firehose access controls](https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html). A mocked Terraform apply is not a live IAM evaluation or delivery test. Review the real plan, existing bucket-policy ownership and retention changes before applying to an existing deployment. These settings do not replace account-level controls, a verified workload identity, customer-managed KMS policy where required, or a live encrypted delivery and cleanup rehearsal.
+
+The producer policy is still intentionally separate from the workload role. Attach it only to a dedicated, reviewed identity with no unrelated grants; exact EKS OIDC trust and a bounded opt-in live smoke test are subsequent milestones. Ordinary CI has no AWS credential requirement and does not provision billable resources.
