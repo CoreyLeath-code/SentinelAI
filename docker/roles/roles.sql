@@ -54,7 +54,7 @@ GRANT SELECT (id, model_id, model_version, latency_ms, tokens_in, tokens_out, st
 GRANT SELECT (model_id, feature_name, psi, ks_stat, drift_detected, computed_at,
               model_version, baseline_version, window_start, window_end)
     ON public.drift_scores TO sentinel_dashboard;
-GRANT SELECT (id, type, severity, resolved, created_at, model_id, model_version, feature_name, baseline_version, bin_schema_version, detection_count, last_window_end, last_detected_at) ON public.incidents TO sentinel_dashboard;
+GRANT SELECT (id, type, severity, resolved, created_at, model_id, model_version, feature_name, baseline_version, bin_schema_version, detection_count, last_window_end, last_detected_at, acknowledged_at, resolved_at) ON public.incidents TO sentinel_dashboard;
 GRANT SELECT (incident_id, summary) ON public.incident_summaries TO sentinel_dashboard;
 ALTER ROLE sentinel_dashboard SET default_transaction_read_only = on;
 COMMIT;
