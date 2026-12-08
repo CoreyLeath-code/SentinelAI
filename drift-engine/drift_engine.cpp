@@ -1,100 +1,141 @@
-// drift-engine/drift_engine.cpp
-// Reads JSON from stdin: {"expected": [...], "actual": [...]}
-// Writes JSON to stdout: {"psi": <float>, "ks_stat": <float>, "drift_detected": <bool>}
-#include <iostream>
-#include <vector>
-#include <cmath>
-#include <numeric>
+// Strict JSON protocol: exactly two arrays, expected and actual, in either order.
 #include <algorithm>
-#include <sstream>
+#include <cmath>
+#include <cstdlib>
+#include <iomanip>
+#include <iostream>
+#include <limits>
+#include <numeric>
+#include <stdexcept>
 #include <string>
+#include <vector>
 
-// ---------------------------------------------------------------------------
-// Statistics helpers
-// ---------------------------------------------------------------------------
+namespace {
+constexpr std::size_t max_bins = 4096;
+constexpr std::size_t max_bytes = 1024 * 1024;
 
-double calculate_psi(const std::vector<double>& expected,
-                     const std::vector<double>& actual) {
-    double psi = 0.0;
-    for (size_t i = 0; i < expected.size() && i < actual.size(); ++i) {
-        if (expected[i] <= 0.0 || actual[i] <= 0.0)
-            continue;
-        psi += (actual[i] - expected[i]) * std::log(actual[i] / expected[i]);
+class Parser {
+    const std::string& input;
+    std::size_t pos = 0;
+    [[noreturn]] static void fail() { throw std::invalid_argument("invalid histogram input"); }
+    void whitespace() {
+        while (pos < input.size() && (input[pos] == ' ' || input[pos] == '\t' ||
+               input[pos] == '\n' || input[pos] == '\r')) ++pos;
     }
-    return psi;
-}
-
-// Kolmogorov-Smirnov statistic (max absolute difference of CDFs)
-double calculate_ks(const std::vector<double>& expected,
-                    const std::vector<double>& actual) {
-    double exp_sum = std::accumulate(expected.begin(), expected.end(), 0.0);
-    double act_sum = std::accumulate(actual.begin(), actual.end(), 0.0);
-    double ks = 0.0;
-    double cdf_exp = 0.0;
-    double cdf_act = 0.0;
-    for (size_t i = 0; i < expected.size() && i < actual.size(); ++i) {
-        cdf_exp += (exp_sum > 0.0 ? expected[i] / exp_sum : 0.0);
-        cdf_act += (act_sum > 0.0 ? actual[i] / act_sum : 0.0);
-        double diff = std::fabs(cdf_exp - cdf_act);
-        if (diff > ks)
-            ks = diff;
+    bool take(char c) {
+        whitespace();
+        if (pos < input.size() && input[pos] == c) { ++pos; return true; }
+        return false;
     }
-    return ks;
-}
-
-// ---------------------------------------------------------------------------
-// Minimal JSON helpers (no external deps)
-// ---------------------------------------------------------------------------
-
-// Parse a JSON array of doubles: [1.0, 2.0, ...]
-std::vector<double> parse_array(const std::string& json, const std::string& key) {
-    std::vector<double> result;
-    std::string search = "\"" + key + "\"";
-    size_t pos = json.find(search);
-    if (pos == std::string::npos)
-        return result;
-    pos = json.find('[', pos);
-    if (pos == std::string::npos)
-        return result;
-    size_t end = json.find(']', pos);
-    if (end == std::string::npos)
-        return result;
-    std::string arr = json.substr(pos + 1, end - pos - 1);
-    std::stringstream ss(arr);
-    std::string token;
-    while (std::getline(ss, token, ',')) {
-        try {
-            result.push_back(std::stod(token));
-        } catch (...) {}
+    void require(char c) { if (!take(c)) fail(); }
+    bool digit() const { return pos < input.size() && input[pos] >= '0' && input[pos] <= '9'; }
+    double number() {
+        whitespace();
+        const auto begin = pos;
+        if (pos < input.size() && input[pos] == '-') ++pos;
+        if (!digit()) fail();
+        if (input[pos] == '0') ++pos;
+        else while (digit()) ++pos;
+        if (pos < input.size() && input[pos] == '.') {
+            ++pos;
+            if (!digit()) fail();
+            while (digit()) ++pos;
+        }
+        if (pos < input.size() && (input[pos] == 'e' || input[pos] == 'E')) {
+            ++pos;
+            if (pos < input.size() && (input[pos] == '+' || input[pos] == '-')) ++pos;
+            if (!digit()) fail();
+            while (digit()) ++pos;
+        }
+        const auto token = input.substr(begin, pos - begin);
+        char* end = nullptr;
+        const double value = std::strtod(token.c_str(), &end);
+        if (end != token.c_str() + token.size() || !std::isfinite(value) || value < 0) fail();
+        return value;
     }
-    return result;
-}
+    std::vector<double> array() {
+        require('[');
+        std::vector<double> values;
+        do {
+            if (values.size() == max_bins) fail();
+            values.push_back(number());
+        } while (take(','));
+        require(']');
+        if (std::none_of(values.begin(), values.end(), [](double v) { return v > 0; })) fail();
+        return values;
+    }
+    std::string key() {
+        whitespace();
+        // Protocol keys are exact ASCII literals; escaped aliases are not accepted.
+        for (const std::string name : {"expected", "actual"}) {
+            const auto literal = "\"" + name + "\"";
+            if (input.compare(pos, literal.size(), literal) == 0) {
+                pos += literal.size();
+                return name;
+            }
+        }
+        fail();
+    }
 
-// ---------------------------------------------------------------------------
-// Entry point
-// ---------------------------------------------------------------------------
+public:
+    explicit Parser(const std::string& source) : input(source) {}
+    void parse(std::vector<double>& expected, std::vector<double>& actual) {
+        require('{');
+        for (int i = 0; i < 2; ++i) {
+            if (i) require(',');
+            const auto name = key();
+            require(':');
+            auto& destination = name == "expected" ? expected : actual;
+            if (!destination.empty()) fail();
+            destination = array();
+        }
+        require('}');
+        whitespace();
+        if (pos != input.size() || expected.empty() || expected.size() != actual.size()) fail();
+    }
+};
+} // namespace
 
 int main() {
-    std::string line, input;
-    while (std::getline(std::cin, line))
-        input += line;
-
-    std::vector<double> expected = parse_array(input, "expected");
-    std::vector<double> actual   = parse_array(input, "actual");
-
-    if (expected.empty() || actual.empty()) {
-        std::cout << "{\"error\": \"invalid input\"}" << std::endl;
-        return 1;
+    std::string input;
+    char ch;
+    while (std::cin.get(ch)) {
+        if (input.size() == max_bytes) {
+            std::cout << "{\"error\":\"invalid histogram input\"}\n";
+            return 2;
+        }
+        input.push_back(ch);
     }
-
-    double psi    = calculate_psi(expected, actual);
-    double ks     = calculate_ks(expected, actual);
-    bool   drift  = psi > 0.2 || ks > 0.1;
-
-    std::cout << "{"
-              << "\"psi\": "    << psi    << ", "
-              << "\"ks_stat\": " << ks    << ", "
-              << "\"drift_detected\": " << (drift ? "true" : "false")
-              << "}" << std::endl;
-    return 0;
+    std::vector<double> expected, actual;
+    try {
+        Parser(input).parse(expected, actual);
+    } catch (const std::invalid_argument&) {
+        std::cout << "{\"error\":\"invalid histogram input\"}\n";
+        return 2;
+    }
+    // Preserve the v0.1.x decision rule in this validation-only work package.
+    // Normalization and zero-bin smoothing require a separately versioned contract.
+    const double exp_total = std::accumulate(expected.begin(), expected.end(), 0.0);
+    const double act_total = std::accumulate(actual.begin(), actual.end(), 0.0);
+    if (!std::isfinite(exp_total) || !std::isfinite(act_total)) {
+        std::cout << "{\"error\":\"histogram total out of range\"}\n";
+        return 2;
+    }
+    double psi = 0, ks = 0, exp_cdf = 0, act_cdf = 0;
+    for (std::size_t i = 0; i < expected.size(); ++i) {
+        const double e = expected[i], a = actual[i];
+        if (e > 0 && a > 0) psi += (a - e) * (std::log(a) - std::log(e));
+        exp_cdf += e / exp_total;
+        act_cdf += a / act_total;
+        ks = std::max(ks, std::fabs(exp_cdf - act_cdf));
+    }
+    if (!std::isfinite(psi)) {
+        std::cout << "{\"error\":\"histogram score out of range\"}\n";
+        return 2;
+    }
+    ks = std::min(1.0, ks);
+    std::cout << std::setprecision(std::numeric_limits<double>::max_digits10)
+              << "{\"psi\":" << psi << ",\"ks_stat\":" << ks
+              << ",\"drift_detected\":" << (psi > 0.2 || ks > 0.1 ? "true" : "false")
+              << "}\n";
 }
