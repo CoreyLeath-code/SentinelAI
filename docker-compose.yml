@@ -189,12 +189,15 @@ services:
       - ./monitoring/outbox.rules.yml:/etc/prometheus/outbox.rules.yml:ro
       - ./monitoring/incident-notification.rules.yml:/etc/prometheus/incident-notification.rules.yml:ro
       - ./monitoring/service.rules.yml:/etc/prometheus/service.rules.yml:ro
+      - ./monitoring/slo.rules.yml:/etc/prometheus/slo.rules.yml:ro
       - prometheus-data:/prometheus
     ports:
       - "${SENTINELAI_BIND_ADDRESS:-127.0.0.1}:9090:9090"
     command:
       - "--config.file=/etc/prometheus/prometheus.yml"
       - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=35d"
+      - "--storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-10GB}"
 
   # ── Grafana ──────────────────────────────────────────────────────────────
   grafana:

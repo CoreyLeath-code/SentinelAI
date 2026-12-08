@@ -1,0 +1,264 @@
+rule_files:
+  - slo.rules.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="200"}'
+        values: '0+98x60 5980+100x70'
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="503"}'
+        values: '0+2x60 120+0x71'
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="401"}'
+        values: '0+10000x132'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts:
+          - exp_labels:
+              job: ingestion-service
+              severity: critical
+            exp_annotations:
+              summary: "Availability error budget burning rapidly"
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts:
+          - exp_labels:
+              job: ingestion-service
+              severity: warning
+            exp_annotations:
+              summary: "Availability error budget burning persistently"
+      - eval_time: 70m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'drift_http_requests_total{job="drift-engine",instance="test",code="200"}'
+        values: '0+98x60 5980+100x70'
+      - series: 'drift_http_requests_total{job="drift-engine",instance="test",code="503"}'
+        values: '0+2x60 120+0x71'
+      - series: 'drift_http_requests_total{job="drift-engine",instance="test",code="401"}'
+        values: '0+10000x132'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts:
+          - exp_labels:
+              job: drift-engine
+              severity: critical
+            exp_annotations:
+              summary: "Availability error budget burning rapidly"
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts:
+          - exp_labels:
+              job: drift-engine
+              severity: warning
+            exp_annotations:
+              summary: "Availability error budget burning persistently"
+      - eval_time: 70m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'llm_guard_http_requests_total{job="llm-guard",instance="test",code="200"}'
+        values: '0+98x60 5980+100x70'
+      - series: 'llm_guard_http_requests_total{job="llm-guard",instance="test",code="503"}'
+        values: '0+2x60 120+0x71'
+      - series: 'llm_guard_http_requests_total{job="llm-guard",instance="test",code="401"}'
+        values: '0+10000x132'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts:
+          - exp_labels:
+              job: llm-guard
+              severity: critical
+            exp_annotations:
+              summary: "Availability error budget burning rapidly"
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts:
+          - exp_labels:
+              job: llm-guard
+              severity: warning
+            exp_annotations:
+              summary: "Availability error budget burning persistently"
+      - eval_time: 70m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 100m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="503"}'
+        values: '0+1x90'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="test",code="200"}'
+        values: '0+60x90'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts: []
+    promql_expr_test:
+      - expr: 'sentinel:slo_availability:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_availability:ratio30d{job="ingestion-service"}'
+            value: 1
+      - expr: 'sentinel:slo_availability_budget_remaining:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_availability_budget_remaining:ratio30d{job="ingestion-service"}'
+            value: 1
+  - interval: 1m
+    input_series:
+      - series: 'drift_http_requests_total{job="drift-engine",instance="test",code="401"}'
+        values: '0+60x90'
+      - series: 'drift_http_requests_total{job="drift-engine",instance="test",code="200"}'
+        values: '0+0x90'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 60m
+        alertname: SentinelAvailabilityBudgetSlowBurn
+        exp_alerts: []
+    promql_expr_test:
+      - expr: 'sentinel:slo_availability:ratio30d'
+        eval_time: 60m
+        exp_samples: []
+      - expr: 'sentinel:slo_availability_budget_remaining:ratio30d'
+        eval_time: 60m
+        exp_samples: []
+  - interval: 1m
+    input_series:
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="a",code="200"}'
+        values: '0+30x90'
+      - series: 'ingestion_http_requests_total{job="ingestion-service",instance="b",code="503"}'
+        values: '0+30x90'
+      - series: 'ingestion_http_request_seconds_count{job="ingestion-service",instance="a"}'
+        values: '0+60x90'
+      - series: 'ingestion_http_request_seconds_bucket{job="ingestion-service",instance="a",le="0.5"}'
+        values: '0+30x90'
+      - series: 'up{job="ingestion-service",instance="a"}'
+        values: '1+0x90'
+    promql_expr_test:
+      - expr: 'sentinel:slo_availability:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_availability:ratio30d{job="ingestion-service"}'
+            value: 0.5
+      - expr: 'sentinel:slo_availability_budget_remaining:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_availability_budget_remaining:ratio30d{job="ingestion-service"}'
+            value: -499
+      - expr: 'sentinel:slo_latency:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_latency:ratio30d{job="ingestion-service"}'
+            value: 0.5
+      - expr: 'sentinel:slo_latency_budget_remaining:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_latency_budget_remaining:ratio30d{job="ingestion-service"}'
+            value: -9
+      - expr: 'sentinel:slo_history_sufficient:bool30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_history_sufficient:bool30d{job="ingestion-service"}'
+            value: 0
+  - interval: 1m
+    input_series:
+      - series: 'drift_http_requests_total{job="drift-engine",instance="a",code="200"}'
+        values: '0+30x90'
+      - series: 'drift_http_requests_total{job="drift-engine",instance="b",code="503"}'
+        values: '0+30x90'
+      - series: 'drift_http_request_seconds_count{job="drift-engine",instance="a"}'
+        values: '0+60x90'
+      - series: 'drift_http_request_seconds_bucket{job="drift-engine",instance="a",le="2.0"}'
+        values: '0+30x90'
+      - series: 'up{job="drift-engine",instance="a"}'
+        values: '1+0x90'
+    promql_expr_test:
+      - expr: 'sentinel:slo_availability:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_availability:ratio30d{job="drift-engine"}'
+            value: 0.5
+      - expr: 'sentinel:slo_availability_budget_remaining:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_availability_budget_remaining:ratio30d{job="drift-engine"}'
+            value: -499
+      - expr: 'sentinel:slo_latency:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_latency:ratio30d{job="drift-engine"}'
+            value: 0.5
+      - expr: 'sentinel:slo_latency_budget_remaining:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_latency_budget_remaining:ratio30d{job="drift-engine"}'
+            value: -9
+      - expr: 'sentinel:slo_history_sufficient:bool30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_history_sufficient:bool30d{job="drift-engine"}'
+            value: 0
+  - interval: 1m
+    input_series:
+      - series: 'llm_guard_http_requests_total{job="llm-guard",instance="a",code="200"}'
+        values: '0+30x90'
+      - series: 'llm_guard_http_requests_total{job="llm-guard",instance="b",code="503"}'
+        values: '0+30x90'
+      - series: 'llm_guard_http_request_seconds_count{job="llm-guard",instance="a"}'
+        values: '0+60x90'
+      - series: 'llm_guard_http_request_seconds_bucket{job="llm-guard",instance="a",le="10.0"}'
+        values: '0+30x90'
+      - series: 'up{job="llm-guard",instance="a"}'
+        values: '1+0x90'
+    promql_expr_test:
+      - expr: 'sentinel:slo_availability:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_availability:ratio30d{job="llm-guard"}'
+            value: 0.5
+      - expr: 'sentinel:slo_availability_budget_remaining:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_availability_budget_remaining:ratio30d{job="llm-guard"}'
+            value: -499
+      - expr: 'sentinel:slo_latency:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_latency:ratio30d{job="llm-guard"}'
+            value: 0.5
+      - expr: 'sentinel:slo_latency_budget_remaining:ratio30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_latency_budget_remaining:ratio30d{job="llm-guard"}'
+            value: -9
+      - expr: 'sentinel:slo_history_sufficient:bool30d'
+        eval_time: 60m
+        exp_samples:
+          - labels: 'sentinel:slo_history_sufficient:bool30d{job="llm-guard"}'
+            value: 0

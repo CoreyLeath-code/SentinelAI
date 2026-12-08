@@ -532,3 +532,7 @@ New incident lifecycle events enqueue transactional notification intents, delive
 ### Service health monitoring
 
 Reference Prometheus profiles evaluate service scrape health, gateway and warehouse readiness, operation error ratios, p95 latency and drift detection. See [service monitoring and triage](docs/service-monitoring.md).
+
+### Service reliability objectives
+
+Reference Prometheus recording rules track observed rolling availability and latency, error-budget remaining and multi-window availability burn alerts. See [service SLOs and error budgets](docs/service-slos.md) for targets, coverage limitations and triage.
