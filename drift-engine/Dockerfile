@@ -11,6 +11,9 @@ COPY --from=cpp-builder /app/drift_engine ./drift_engine
 COPY server.py requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
 
+RUN groupadd --gid 10001 sentinel && useradd --uid 10001 --gid 10001 --no-create-home sentinel
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
+USER 10001:10001
 EXPOSE 7070
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:7070/health')"
