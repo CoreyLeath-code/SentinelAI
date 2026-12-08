@@ -6,12 +6,16 @@ on:
     paths:
       - "ingestion-service/**"
       - "terraform/**"
+      - "docker/initdb/**"
+      - "docker/roles/**"
       - ".github/workflows/aws-telemetry.yml"
   push:
     branches: [main]
     paths:
       - "ingestion-service/**"
       - "terraform/**"
+      - "docker/initdb/**"
+      - "docker/roles/**"
       - ".github/workflows/aws-telemetry.yml"
 
 permissions:
@@ -83,6 +87,8 @@ jobs:
       DATABASE_URL: postgres://sentinel:ci-only-outbox-admin-password@postgres:5432/sentinel?sslmode=disable
       GF_ADMIN_PASSWORD: ci-only-not-used
       OUTBOX_WORKER_DB_PASSWORD: ci-only-outbox-worker-password-123456
+      OUTBOX_OPERATOR_DB_PASSWORD: ci-only-outbox-operator-password-123456
+      TEST_OUTBOX_OPERATOR_URL: postgres://sentinel_outbox_operator:ci-only-outbox-operator-password-123456@127.0.0.1:5432/sentinel?sslmode=disable
       TEST_OUTBOX_OWNER_URL: postgres://sentinel:ci-only-outbox-admin-password@127.0.0.1:5432/sentinel?sslmode=disable
       TEST_OUTBOX_WORKER_URL: postgres://sentinel_outbox_worker:ci-only-outbox-worker-password-123456@127.0.0.1:5432/sentinel?sslmode=disable
     steps:
@@ -98,13 +104,16 @@ jobs:
           docker compose up -d --wait postgres
           docker compose exec -T -e OUTBOX_WORKER_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/outbox_worker.sql
           docker compose exec -T -e OUTBOX_WORKER_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/outbox_worker.sql
+          docker compose exec -T -e OUTBOX_OPERATOR_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/outbox_operator.sql
+          docker compose exec -T -e OUTBOX_OPERATOR_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/outbox_operator.sql
       - name: Test delivery lease, retry, recovery and least privilege with fake publisher
         working-directory: ingestion-service
         shell: bash
         run: |
-          go test -race -count=1 -v -run '^TestOutbox(Worker|Batch)Postgres$' . | tee worker-contract.log
+          go test -race -count=1 -v -run '^TestOutbox(Worker|Batch|DeadLetter)Postgres$' . | tee worker-contract.log
           grep -F -- '--- PASS: TestOutboxWorkerPostgres ' worker-contract.log
           grep -F -- '--- PASS: TestOutboxBatchPostgres ' worker-contract.log
+          grep -F -- '--- PASS: TestOutboxDeadLetterPostgres ' worker-contract.log
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
