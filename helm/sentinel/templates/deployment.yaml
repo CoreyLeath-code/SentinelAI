@@ -1,19 +1,152 @@
+{{- $ca := required "warehouse.caSecret is required" .Values.warehouse.caSecret }}
+{{- range $component, $port := dict "ingestion" 8080 "drift" 7070 "guard" 8000 }}
+{{- $config := index $.Values.services $component }}
+{{- $image := required (printf "services.%s.image is required" $component) $config.image }}
+{{- if not (regexMatch "^[^[:space:]@]+@sha256:[0-9a-f]{64}$" $image) }}
+{{- fail (printf "services.%s.image must use an immutable sha256 digest" $component) }}
+{{- end }}
+{{- $secret := required (printf "services.%s.secret is required" $component) $config.secret }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: sentinel-ingestion
+  name: {{ include "sentinel.name" (dict "Release" $.Release "component" $component) }}
 spec:
-  replicas: 2
+  replicas: {{ $config.replicas }}
+  revisionHistoryLimit: 3
+  progressDeadlineSeconds: 300
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
   selector:
     matchLabels:
-      app: sentinel-ingestion
+      app.kubernetes.io/name: sentinel
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $component }}
   template:
     metadata:
       labels:
-        app: sentinel-ingestion
+        app.kubernetes.io/name: sentinel
+        app.kubernetes.io/instance: {{ $.Release.Name }}
+        app.kubernetes.io/component: {{ $component }}
     spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-      - name: ingestion
-        image: sentinelai-repo:latest
-        ports:
-        - containerPort: 8080
+        - name: {{ $component }}
+          image: {{ $image | quote }}
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: {{ $port }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: {{ if eq $component "guard" }}768Mi{{ else }}512Mi{{ end }}
+          env:
+            - name: HOME
+              value: /tmp
+            {{- if eq $component "ingestion" }}
+            - name: INGESTION_AUTH_MODE
+              value: required
+            - name: INGESTION_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: bearer-token
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: database-url
+            - name: WAREHOUSE_MODE
+              value: postgres
+            - name: FIREHOSE_ENABLED
+              value: "false"
+            - name: FIREHOSE_OUTBOX_CAPTURE
+              value: "false"
+            {{- else if eq $component "drift" }}
+            - name: DRIFT_AUTH_MODE
+              value: required
+            - name: DRIFT_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: bearer-token
+            - name: DRIFT_PERSISTENCE_ENABLED
+              value: "true"
+            - name: DRIFT_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: database-url
+            {{- else }}
+            - name: GUARD_AUTH_MODE
+              value: required
+            - name: GUARD_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: bearer-token
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: database-url
+            - name: WAREHOUSE_MODE
+              value: postgres
+            - name: OLLAMA_HOST
+              value: "http://127.0.0.1:1"
+            {{- end }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            - name: warehouse-ca
+              mountPath: /run/warehouse-ca
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: {{ if eq $component "guard" }}/health{{ else }}/ready{{ end }}
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 5
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: warehouse-ca
+          secret:
+            secretName: {{ $ca | quote }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+{{- end }}
