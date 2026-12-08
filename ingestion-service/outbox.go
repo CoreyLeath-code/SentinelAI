@@ -15,7 +15,7 @@ const (
 
 var errOutboxFull = errors.New("outbox capacity exhausted")
 
-// Capture mode is a staging feature. Delivery is implemented separately.
+// Capture mode is opt-in; delivery runs in a separate worker process.
 func configuredOutboxCapture() (bool, error) {
 	value := strings.ToLower(strings.TrimSpace(os.Getenv("FIREHOSE_OUTBOX_CAPTURE")))
 	switch value {
