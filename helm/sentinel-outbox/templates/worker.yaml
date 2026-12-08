@@ -52,6 +52,7 @@ spec:
       containers:
         - name: worker
           image: {{ $image | quote }}
+          command: ["/app/sentinel-ingestion"]
           args: ["outbox-worker"]
           securityContext:
             allowPrivilegeEscalation: false
