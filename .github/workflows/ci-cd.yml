@@ -222,12 +222,9 @@ jobs:
       POSTGRES_PASSWORD: ci-only-local-admin-password
       DATABASE_URL: postgres://sentinel:ci-only-local-admin-password@postgres:5432/sentinel?sslmode=disable
       GF_ADMIN_PASSWORD: ci-only-not-used
-      INGESTION_DB_PASSWORD: ci-only-ingestion-password-00000001
-      GUARD_DB_PASSWORD: ci-only-guard-password-000000000002
-      DASHBOARD_DB_PASSWORD: ci-only-dashboard-password-0000003
-      INGESTION_DATABASE_URL: postgres://sentinel_ingestion:ci-only-ingestion-password-00000001@postgres:5432/sentinel?sslmode=disable
-      GUARD_DATABASE_URL: postgres://sentinel_guard:ci-only-guard-password-000000000002@postgres:5432/sentinel?sslmode=disable
-      DASHBOARD_DATABASE_URL: postgres://sentinel_dashboard:ci-only-dashboard-password-0000003@postgres:5432/sentinel?sslmode=disable
+      INGESTION_DB_PASSWORD: 11111111111111111111111111111111
+      GUARD_DB_PASSWORD: 22222222222222222222222222222222
+      DASHBOARD_DB_PASSWORD: 33333333333333333333333333333333
     steps:
       - uses: actions/checkout@v4
       - name: Provision fresh warehouse and dedicated roles twice
