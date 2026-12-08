@@ -1,0 +1,57 @@
+# Apply AFTER docker-compose.database-roles.yml (required). Compose v2.24.4+.
+services:
+  postgres:
+    ports: !reset []
+    entrypoint: ["/bin/sh", "/run/db-config/start-tls.sh"]
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
+      - -c
+      - ssl_cert_file=/run/postgres-tls/server.crt
+      - -c
+      - ssl_key_file=/run/postgres-tls/server.key
+      - -c
+      - hba_file=/run/db-config/pg_hba.conf
+    volumes:
+      - ./docker/postgres-tls/start-tls.sh:/run/db-config/start-tls.sh:ro
+      - ./docker/postgres-tls/pg_hba.conf:/run/db-config/pg_hba.conf:ro
+      - ./docker/postgres-tls/server:/run/db-server:ro
+      - ./docker/postgres-tls/ca:/run/db-ca:ro
+    tmpfs:
+      - /run/postgres-tls:rw,nosuid,nodev,noexec,mode=0755
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h postgres -U ${POSTGRES_USER:-sentinel} -d ${POSTGRES_DB:-sentinel}"]
+  database-role-provisioner:
+    environment:
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /run/db-ca/ca.crt
+      PGGSSENCMODE: disable
+    volumes:
+      - ./docker/postgres-tls/ca:/run/db-ca:ro
+  ingestion-service:
+    environment:
+      DATABASE_URL: postgres://sentinel_ingestion:${INGESTION_DB_PASSWORD:?Set INGESTION_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-sentinel}?sslmode=verify-full&sslrootcert=/run/db-ca/ca.crt
+    volumes:
+      - ./docker/postgres-tls/ca:/run/db-ca:ro
+    depends_on:
+      database-role-provisioner:
+        condition: service_completed_successfully
+  llm-guard:
+    environment:
+      DATABASE_URL: postgres://sentinel_guard:${GUARD_DB_PASSWORD:?Set GUARD_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-sentinel}?sslmode=verify-full&sslrootcert=/run/db-ca/ca.crt&gssencmode=disable
+    volumes:
+      - ./docker/postgres-tls/ca:/run/db-ca:ro
+    depends_on:
+      database-role-provisioner:
+        condition: service_completed_successfully
+  streamlit-dashboard:
+    environment:
+      DATABASE_URL: postgres://sentinel_dashboard:${DASHBOARD_DB_PASSWORD:?Set DASHBOARD_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-sentinel}?sslmode=verify-full&sslrootcert=/run/db-ca/ca.crt&gssencmode=disable
+    volumes:
+      - ./docker/postgres-tls/ca:/run/db-ca:ro
+    depends_on:
+      database-role-provisioner:
+        condition: service_completed_successfully
