@@ -3,7 +3,10 @@
 {{- $db := required "databaseSecret required" .Values.databaseSecret }}
 {{- $ca := required "caSecret required" .Values.caSecret }}
 {{- $cidr := required "warehouseCidr required" .Values.warehouseCidr }}
-{{- $endpoints := required "approved STS and Firehose endpoint CIDRs required" .Values.awsEndpointCidrs }}
+{{- $endpoints := .Values.awsEndpointCidrs }}
+{{- if not $endpoints }}
+{{- fail "approved STS and Firehose endpoint CIDRs required" }}
+{{- end }}
 {{- if not (regexMatch "^[^[:space:]@]+@sha256:[0-9a-f]{64}$" $image) }}
 {{- fail "immutable image digest required" }}
 {{- end }}
