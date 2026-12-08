@@ -34,6 +34,8 @@
 
 ## Phase 3 — P0: Ingestion, persistence and resilience
 
+Phase 3 implementation may proceed in parallel with unresolved Phase 2 release blockers. No Phase 2 acceptance waiver is granted. [PR #105](https://github.com/CoreyLeath-code/SentinelAI/pull/105) restored the dedicated schema workflow ([both named tests passed](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48131564898)); [layered and merged filesystem scans](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48131565056) still report 144 HIGH image-level findings and zero CRITICAL. The setuptools discrepancy remains unresolved.
+
 - [ ] Introduce stable event IDs, idempotent writes and schema migrations with compatibility and rollback guidance.
 - [ ] Define bounded connection pools, retry budgets, graceful shutdown, warehouse failure and backpressure semantics; verify PostgreSQL and document Snowflake validation boundary.
 - [ ] Add optional durable outbox/spool for Firehose replay, bounded retention and deduplication; use batch delivery with partial failure handling. Preserve primary-ingestion availability and explicitly document at-least-once semantics and failure windows.
