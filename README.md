@@ -464,3 +464,7 @@ Use the optional [database role overlay](docs/database-roles.md) to provision in
 ### API HTTPS ingress
 
 The optional [API TLS overlay](docs/api-tls.md) provides certificate-verified HTTPS for ingestion, drift and LLM Guard with required bearer credentials and restricted public routes. Use the separate dashboard TLS and database roles overlays for their respective controls. Internal service traffic remains on the trusted local network.
+
+### Encrypted PostgreSQL transport
+
+Combine the least-privilege warehouse overlay with the optional [PostgreSQL TLS overlay](docs/postgres-tls.md) for certificate-verified database connections, SCRAM authentication and no published warehouse port.

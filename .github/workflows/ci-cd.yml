@@ -296,3 +296,57 @@ jobs:
         run: |
           docker compose -f docker-compose.yml -f docker-compose.api-tls.yml down --volumes
           rm -f nginx/api-tls/tls.key nginx/api-tls/tls.crt
+
+  postgres-tls:
+    name: PostgreSQL verified TLS contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_PASSWORD: ci-only-local-admin-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-admin-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
+      GUARD_DB_PASSWORD: "b2222222222222222222222222222222"
+      DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
+      COMPOSE_FILE: docker-compose.yml:docker-compose.database-roles.yml:docker-compose.postgres-tls.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable CA and PostgreSQL server certificate
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=SentinelAI-CI-CA -addext basicConstraints=critical,CA:TRUE \
+            -keyout "$RUNNER_TEMP/db-ca.key" -out docker/postgres-tls/ca/ca.crt
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=postgres \
+            -keyout docker/postgres-tls/server/server.key -out "$RUNNER_TEMP/db.csr"
+          printf 'subjectAltName=DNS:postgres\nextendedKeyUsage=serverAuth\n' > "$RUNNER_TEMP/db.ext"
+          openssl x509 -req -in "$RUNNER_TEMP/db.csr" -CA docker/postgres-tls/ca/ca.crt \
+            -CAkey "$RUNNER_TEMP/db-ca.key" -CAcreateserial -days 1 \
+            -extfile "$RUNNER_TEMP/db.ext" -out docker/postgres-tls/server/server.crt
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Unrelated-CI-CA \
+            -keyout "$RUNNER_TEMP/untrusted.key" -out docker/postgres-tls/ca/untrusted.crt
+          chmod 600 docker/postgres-tls/server/server.key
+      - name: Start encrypted warehouse and provision restricted roles
+        run: |
+          docker compose up -d --wait postgres
+          docker compose run --rm database-role-provisioner
+          docker compose run --rm database-role-provisioner
+      - name: Verify TLS and reject plaintext or invalid trust
+        run: bash docker/postgres-tls/test_tls.sh
+      - name: Verify application connections use restricted identities and TLS
+        run: |
+          docker compose up --build --wait --wait-timeout 180 ingestion-service llm-guard streamlit-dashboard
+          docker compose exec -T ingestion-service wget -qO- http://localhost:8080/ready
+          for service in llm-guard streamlit-dashboard; do
+            case "$service" in
+              llm-guard) expected=sentinel_guard ;;
+              streamlit-dashboard) expected=sentinel_dashboard ;;
+            esac
+            docker compose exec -T "$service" python -c 'import os,sys,psycopg2; conn=psycopg2.connect(os.environ["DATABASE_URL"],connect_timeout=5); cur=conn.cursor(); cur.execute("SELECT current_user, ssl FROM pg_stat_ssl WHERE pid=pg_backend_pid()"); assert cur.fetchone() == (sys.argv[1],True); conn.close()' "$expected"
+          done
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) > 0 FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.usename='sentinel_ingestion' AND s.ssl" | grep -qx t
+      - name: Clean up
+        if: always()
+        run: |
+          docker compose down --volumes
+          rm -f docker/postgres-tls/server/server.key docker/postgres-tls/server/server.crt docker/postgres-tls/ca/ca.crt docker/postgres-tls/ca/ca.srl docker/postgres-tls/ca/untrusted.crt
+          rm -f "$RUNNER_TEMP/db-ca.key" "$RUNNER_TEMP/db.csr" "$RUNNER_TEMP/db.ext" "$RUNNER_TEMP/untrusted.key"
