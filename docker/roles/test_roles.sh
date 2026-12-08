@@ -2,8 +2,10 @@
 set -euo pipefail
 sql() {
     local role="$1" password="$2" statement="$3"
-    docker compose exec -T -e "PGPASSWORD=$password" postgres \
-        psql -X -h 127.0.0.1 -U "$role" -d sentinel -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -Atc "$statement"
+    docker compose exec -T -e "PGPASSWORD=$password" \
+        -e "PGSSLMODE=${ROLE_TEST_SSLMODE:-prefer}" \
+        -e "PGSSLROOTCERT=${ROLE_TEST_SSLROOTCERT:-/run/db-ca/ca.crt}" postgres \
+        psql -X -h "${ROLE_TEST_HOST:-127.0.0.1}" -U "$role" -d "${POSTGRES_DB:-sentinel}" -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -Atc "$statement"
 }
 deny() {
     local output
