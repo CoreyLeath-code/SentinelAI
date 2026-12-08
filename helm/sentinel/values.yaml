@@ -1,0 +1,22 @@
+# Required: use verified immutable image references and pre-existing Secrets.
+# This chart deliberately does not install a database or expose a public API.
+warehouse:
+  cidr: ""
+  port: 5432
+  caSecret: ""
+dns:
+  namespace: kube-system
+  podLabel: kube-dns
+services:
+  ingestion:
+    image: ""
+    secret: ""
+    replicas: 2
+  drift:
+    image: ""
+    secret: ""
+    replicas: 1
+  guard:
+    image: ""
+    secret: ""
+    replicas: 1
