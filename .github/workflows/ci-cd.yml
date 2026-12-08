@@ -142,3 +142,19 @@ jobs:
           ASAN_OPTIONS: "halt_on_error=1"
           UBSAN_OPTIONS: "halt_on_error=1"
         run: python drift-engine/test_contract.py -v
+
+  guard-security:
+    name: LLM Guard security contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: llm-guard/requirements.txt
+      - name: Install guard test dependencies
+        run: python -m pip install -r llm-guard/requirements.txt httpx
+      - name: Test guard security
+        run: python llm-guard/test_security.py -v
