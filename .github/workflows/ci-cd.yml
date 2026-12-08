@@ -350,3 +350,80 @@ jobs:
           docker compose down --volumes
           rm -f docker/postgres-tls/server/server.key docker/postgres-tls/server/server.crt docker/postgres-tls/ca/ca.crt docker/postgres-tls/ca/ca.srl docker/postgres-tls/ca/untrusted.crt
           rm -f "$RUNNER_TEMP/db-ca.key" "$RUNNER_TEMP/db.csr" "$RUNNER_TEMP/db.ext" "$RUNNER_TEMP/untrusted.key"
+
+  segmented-network:
+    name: Combined secure deployment network contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      POSTGRES_PASSWORD: ci-only-local-admin-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-admin-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
+      GUARD_DB_PASSWORD: "b2222222222222222222222222222222"
+      DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
+      INGESTION_BEARER_TOKEN: "ci-ingestion-only-token-000000000000"
+      DRIFT_BEARER_TOKEN: "ci-drift-only-token-000000000000000"
+      GUARD_BEARER_TOKEN: "ci-guard-only-token-000000000000000"
+      COMPOSE_FILE: docker-compose.yml:docker-compose.database-roles.yml:docker-compose.postgres-tls.yml:docker-compose.api-tls.yml:docker-compose.dashboard-tls.yml:docker-compose.segmented.yml
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable CA and PostgreSQL server certificate
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=SentinelAI-CI-CA -addext basicConstraints=critical,CA:TRUE \
+            -keyout "$RUNNER_TEMP/db-ca.key" -out docker/postgres-tls/ca/ca.crt
+          openssl req -new -newkey rsa:2048 -nodes -subj /CN=postgres \
+            -keyout docker/postgres-tls/server/server.key -out "$RUNNER_TEMP/db.csr"
+          printf 'subjectAltName=DNS:postgres\nextendedKeyUsage=serverAuth\n' > "$RUNNER_TEMP/db.ext"
+          openssl x509 -req -in "$RUNNER_TEMP/db.csr" -CA docker/postgres-tls/ca/ca.crt \
+            -CAkey "$RUNNER_TEMP/db-ca.key" -CAcreateserial -days 1 \
+            -extfile "$RUNNER_TEMP/db.ext" -out docker/postgres-tls/server/server.crt
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=Unrelated-CI-CA \
+            -keyout "$RUNNER_TEMP/untrusted.key" -out docker/postgres-tls/ca/untrusted.crt
+          chmod 600 docker/postgres-tls/server/server.key
+      - name: Generate disposable credentials and certificate
+        run: |
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "DASHBOARD_TEST_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker run --rm httpd:2.4-alpine htpasswd -nbB operator "$password" > nginx/dashboard-auth/htpasswd
+          chmod 644 nginx/dashboard-auth/htpasswd
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+            -keyout nginx/dashboard-auth/tls.key -out nginx/dashboard-auth/tls.crt
+          chmod 600 nginx/dashboard-auth/tls.key
+      - name: Generate disposable certificate
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+            -keyout nginx/api-tls/tls.key -out nginx/api-tls/tls.crt
+          chmod 600 nginx/api-tls/tls.key
+      - name: Start combined secure reference stack
+        run: docker compose up --build --wait --wait-timeout 240
+      - name: Verify network boundaries and denied connections
+        run: python3 tests/check_segmented_network.py
+      - name: Verify API and dashboard access
+        run: |
+          for port in 8080 7070 8000; do
+            curl --retry 5 --retry-connrefused --fail --silent --show-error --cacert nginx/api-tls/tls.crt "https://localhost:$port/health"
+          done
+          curl --retry 5 --retry-connrefused --fail --silent --show-error --cacert nginx/dashboard-auth/tls.crt --user "operator:$DASHBOARD_TEST_PASSWORD" https://localhost:8501/_stcore/health
+          docker compose exec -T ingestion-service wget -qO- http://localhost:8080/ready
+      - name: Verify private Prometheus scraping
+        run: |
+          for attempt in $(seq 1 30); do
+            if docker compose exec -T prometheus wget -qO- http://localhost:9090/api/v1/targets | python3 -c 'import json,sys; targets=json.load(sys.stdin)["data"]["activeTargets"]; assert len(targets)==4 and all(t["health"]=="up" for t in targets)'; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Private Prometheus scrape targets did not all become healthy"
+          exit 1
+      - name: Clean up
+        if: always()
+        run: |
+          docker compose down --volumes
+          rm -f nginx/api-tls/tls.key nginx/api-tls/tls.crt nginx/dashboard-auth/htpasswd nginx/dashboard-auth/tls.key nginx/dashboard-auth/tls.crt
+          rm -f docker/postgres-tls/server/server.key docker/postgres-tls/server/server.crt docker/postgres-tls/ca/ca.crt docker/postgres-tls/ca/ca.srl docker/postgres-tls/ca/untrusted.crt
+          rm -f "$RUNNER_TEMP/db-ca.key" "$RUNNER_TEMP/db.csr" "$RUNNER_TEMP/db.ext" "$RUNNER_TEMP/untrusted.key"

@@ -1,0 +1,64 @@
+# Apply last, after database roles, PostgreSQL TLS, API TLS and dashboard TLS.
+# Reference profile: no external model/AWS egress; enable explicitly in a separate reviewed deployment.
+services:
+  postgres:
+    networks: !override [db-ingestion, db-guard, db-dashboard, db-provision]
+    ports: !reset []
+  database-role-provisioner:
+    networks: !override [db-provision]
+  ingestion-service:
+    networks: !override [db-ingestion, ingestion-plane]
+    environment:
+      FIREHOSE_ENABLED: "false"
+  ingestion-load-balancer:
+    networks: !override [api-edge, ingestion-plane, gateway-metrics]
+  nginx-prometheus-exporter:
+    networks: !override [gateway-metrics, exporter-metrics]
+  drift-engine:
+    networks: !override [drift-plane]
+    ports: !reset []
+  llm-guard:
+    networks: !override [db-guard, guard-plane]
+    ports: !reset []
+  ai-api-gateway:
+    networks: !override [api-edge, drift-plane, guard-plane]
+  streamlit-dashboard:
+    networks: !override [db-dashboard, dashboard-edge, ingestion-plane, drift-plane, guard-plane]
+    environment:
+      INGESTION_URL: http://ingestion-service:8080
+  dashboard-gateway:
+    networks: !override [dashboard-edge, browser-edge]
+  prometheus:
+    networks: !override [ingestion-plane, drift-plane, guard-plane, exporter-metrics, monitoring-plane]
+    ports: !reset []
+  grafana:
+    networks: !override [monitoring-plane, grafana-edge]
+    ports: !override
+      - "127.0.0.1:3000:3000"
+
+networks:
+  db-ingestion:
+    internal: true
+  db-guard:
+    internal: true
+  db-dashboard:
+    internal: true
+  db-provision:
+    internal: true
+  ingestion-plane:
+    internal: true
+  drift-plane:
+    internal: true
+  guard-plane:
+    internal: true
+  gateway-metrics:
+    internal: true
+  exporter-metrics:
+    internal: true
+  monitoring-plane:
+    internal: true
+  dashboard-edge:
+    internal: true
+  api-edge:
+  browser-edge:
+  grafana-edge:

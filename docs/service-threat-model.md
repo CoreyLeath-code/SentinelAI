@@ -30,3 +30,5 @@ Evidence for completed controls belongs in the production roadmap after merged P
 The optional [API HTTPS overlay](api-tls.md) forces required bearer auth, exposes only allowlisted API/health paths over TLS 1.2/1.3 and removes direct drift/guard host port mappings. Internal gateway-to-service and database transport remains plaintext on a trusted network; production trust boundaries, DB TLS and monitoring access require separate verification.
 
 The optional [PostgreSQL TLS overlay](postgres-tls.md) layers verified TLS and SCRAM-only TCP access over the dedicated warehouse roles. Container-local socket administration remains trusted; Docker access, CA rotation and production rollout require separate controls.
+
+The optional [segmented deployment overlay](network-segmentation.md) separates per-service warehouse networks and application/monitoring planes, removes public Prometheus access, and disables Firehose in the isolated reference profile. Multi-homed gateway, dashboard and monitoring workloads remain trusted; internal HTTP and per-port network policies remain outstanding.
