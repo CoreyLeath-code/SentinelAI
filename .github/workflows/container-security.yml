@@ -65,12 +65,24 @@ jobs:
           mkdir -p scan
           docker image inspect sentinelai-audit:local --format '{{.Id}}' > scan/image-id.txt
           docker save sentinelai-audit:local -o "$RUNNER_TEMP/sentinel-image.tar"
+      - name: Pull pinned scanner with bounded retry
+        run: |
+          for attempt in 1 2 3 4; do
+            if docker pull "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              echo "::error::Unable to pull pinned Trivy scanner after four attempts"
+              exit 1
+            fi
+            sleep "$((attempt * 5))"
+          done
       - name: Collect vulnerability inventory and SBOM
         run: |
-          docker run --rm -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
+          docker run --rm --pull=never -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
             -v "$PWD/scan:/scan" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /image.tar \
             --scanners vuln --severity HIGH,CRITICAL --format json --output /scan/vulnerabilities.json --exit-code 0
-          docker run --rm -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
+          docker run --rm --pull=never -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
             -v "$PWD/scan:/scan" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /image.tar \
             --format cyclonedx --output /scan/sbom.cdx.json
           test -s scan/vulnerabilities.json

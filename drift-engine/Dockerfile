@@ -6,10 +6,15 @@ RUN g++ -O2 -std=c++17 -o drift_engine drift_engine.cpp
 
 # ── Python runtime ──────────────────────────────────────────────────────────
 FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+RUN apt-get update \
+    && apt-get upgrade -y --no-install-recommends \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=cpp-builder /app/drift_engine ./drift_engine
 COPY server.py requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN python -m pip install --no-cache-dir --upgrade pip setuptools "wheel>=0.46.2" \
+    && python -m pip install --no-cache-dir -r requirements.txt \
+    && python -m pip check
 
 RUN groupadd --gid 10001 sentinel && useradd --uid 10001 --gid 10001 --no-create-home sentinel
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
