@@ -110,10 +110,17 @@ jobs:
         working-directory: ingestion-service
         shell: bash
         run: |
-          go test -race -count=1 -v -run '^TestOutbox(Worker|Batch|DeadLetter)Postgres$' . | tee worker-contract.log
+          go test -race -count=1 -v -run '^TestOutbox(Worker|Batch|DeadLetter|Retention)Postgres$' . | tee worker-contract.log
           grep -F -- '--- PASS: TestOutboxWorkerPostgres ' worker-contract.log
           grep -F -- '--- PASS: TestOutboxBatchPostgres ' worker-contract.log
           grep -F -- '--- PASS: TestOutboxDeadLetterPostgres ' worker-contract.log
+          grep -F -- '--- PASS: TestOutboxRetentionPostgres ' worker-contract.log
+      - name: Verify bounded audit pruning preserves recent recovery history
+        run: |
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -c "INSERT INTO public.firehose_recovery_audit(event_id,action,actor,attempts,replay_count,recorded_at) SELECT 'old-ci-'||n,'quarantined','ci',10,0,now()-interval '181 days' FROM generate_series(1,1001) AS n"
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/prune_outbox_audit.sql
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM public.firehose_recovery_audit WHERE event_id LIKE 'old-ci-%'" | grep -qx 1
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM public.firehose_recovery_audit WHERE event_id IN ('retention-ci-a','retention-ci-b')" | grep -qx 5
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
