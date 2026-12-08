@@ -848,3 +848,18 @@ jobs:
           bash -n tests/drill_warehouse_backup.sh
       - name: Rehearse isolated recovery and validate data integrity
         run: bash tests/drill_warehouse_backup.sh
+
+  warehouse-migrations:
+    name: PostgreSQL migration ledger and atomic upgrade contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate migration runner and drill syntax
+        run: |
+          python3 -m py_compile scripts/migrate_warehouse.py
+          bash -n tests/drill_warehouse_migrations.sh
+      - name: Rehearse versioned upgrade, rollback and concurrent migration attempts
+        run: bash tests/drill_warehouse_migrations.sh
