@@ -1,4 +1,4 @@
--- Run as dedicated warehouse owner, after migration 004.
+-- Run as dedicated warehouse owner, after migration 005.
 \set ON_ERROR_STOP on
 \getenv worker_password OUTBOX_WORKER_DB_PASSWORD
 BEGIN;
@@ -24,6 +24,6 @@ REVOKE ALL ON ALL TABLES IN SCHEMA public FROM sentinel_outbox_worker;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM sentinel_outbox_worker;
 REVOKE ALL ON public.firehose_outbox, public.firehose_outbox_budget FROM PUBLIC;
 GRANT SELECT, DELETE ON public.firehose_outbox TO sentinel_outbox_worker;
-GRANT UPDATE (attempts,next_attempt_at,lease_token,lease_until) ON public.firehose_outbox TO sentinel_outbox_worker;
+GRANT UPDATE (attempts,next_attempt_at,lease_token,lease_until,dead_lettered_at) ON public.firehose_outbox TO sentinel_outbox_worker;
 GRANT SELECT (singleton,pending_count,pending_bytes), UPDATE (pending_count,pending_bytes) ON public.firehose_outbox_budget TO sentinel_outbox_worker;
 COMMIT;
