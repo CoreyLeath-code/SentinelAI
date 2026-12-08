@@ -1,0 +1,48 @@
+{{- $cidr := required "warehouse.cidr is required (database network only)" .Values.warehouse.cidr }}
+{{- if or (eq $cidr "0.0.0.0/0") (eq $cidr "::/0") }}
+{{- fail "warehouse.cidr must not allow all destinations" }}
+{{- end }}
+{{- range $component, $port := dict "ingestion" 8080 "drift" 7070 "guard" 8000 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "sentinel.name" (dict "Release" $.Release "component" $component) }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sentinel
+      app.kubernetes.io/instance: {{ $.Release.Name }}
+      app.kubernetes.io/component: {{ $component }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              sentinelai-access: api-client
+        - podSelector:
+            matchLabels:
+              sentinelai-access: monitoring
+      ports:
+        - protocol: TCP
+          port: {{ $port }}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.dns.namespace | quote }}
+          podSelector:
+            matchLabels:
+              k8s-app: {{ $.Values.dns.podLabel | quote }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: {{ $cidr | quote }}
+      ports:
+        - protocol: TCP
+          port: {{ $.Values.warehouse.port }}
+{{- end }}
