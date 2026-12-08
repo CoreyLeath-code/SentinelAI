@@ -468,3 +468,7 @@ The optional [API TLS overlay](docs/api-tls.md) provides certificate-verified HT
 ### Encrypted PostgreSQL transport
 
 Combine the least-privilege warehouse overlay with the optional [PostgreSQL TLS overlay](docs/postgres-tls.md) for certificate-verified database connections, SCRAM authentication and no published warehouse port.
+
+### Segmented secure reference deployment
+
+Apply the [network segmentation overlay](docs/network-segmentation.md) after the database roles and TLS overlays to separate warehouse connections, application planes and private monitoring. This isolated profile disables external Firehose delivery; production egress requires separate review.
