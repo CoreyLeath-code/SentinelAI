@@ -1,0 +1,82 @@
+# SentinelAI production-readiness roadmap — v0.2.0
+
+**Status:** proposed engineering promotion plan, not a production certification. Latest published release at planning time: v0.1.1 (2026-11-11). Target: v0.2.0 after implementation and validation. The existing local Compose stack is the reference deployment; Kubernetes/EKS and live AWS are separate opt-in validation environments. All boxes start unchecked; check only with a merged PR and linked test/evidence for the relevant commit.
+
+## Baseline and verified gaps
+
+- Existing Go ingestion, NGINX replica routing/readiness test, PostgreSQL/Snowflake path, optional best-effort Firehose mirror, C++ PSI/KS engine, Python LLM guard, Streamlit, Prometheus/Grafana, Terraform and Helm/Kubernetes files.
+- The C++ engine skips zero PSI bins, accepts mismatched arrays through shortest-length loops, and silently skips parse failures. The HTTP wrapper has unbounded histogram lengths and returns subprocess stderr on failure. PSI operates on supplied weights without normalization.
+- Current benchmark is a seeded Python reference; it does not establish native or service performance or real-world model quality.
+- Existing release workflow builds/publishes the Go ingestion image only and uses a fixed v0.1.0 release notes path. CHANGELOG lacks a v0.1.1 section; reconcile it from the actual published release.
+- Latest observed five main workflow runs succeeded, but that is not a complete release gate.
+
+## Phase 1 — P0: Drift engine correctness and API contract
+
+- [ ] Reject empty, mismatched, negative, nonfinite, zero-total and oversized histograms at API/native boundaries; replace permissive parser with strict JSON handling.
+- [ ] Define normalization, deterministic zero-bin smoothing, threshold configuration and comparison semantics; version the changed statistical contract and document migration from v0.1.x.
+- [ ] Bound request size, native process concurrency and timeouts; return sanitized errors and add readiness checks for the native binary.
+- [ ] Add native/Python parity, boundary, malformed input, randomized invariant, and sanitizer tests; update reference benchmark and version evidence rather than reusing old metrics.
+
+**Exit:** tests exercise valid and invalid vectors, zero bins, scale invariance, thresholds and native/API parity; ASan/UBSan pass; regression benchmark records commit and runtime.
+
+## Phase 2 — P0: Secure service boundaries and supply chain
+
+- [ ] Inventory all HTTP routes and data flows; define authentication/authorization for ingestion, drift, summaries and dashboards, preserving local development with explicit safe configuration.
+- [ ] Enforce TLS at deployed ingress, fail-closed production configuration, request size/rate limits, least privilege and redacted logs. Review SSRF, prompt injection and untrusted telemetry handling.
+- [ ] Scan dependencies, secrets, source and container images; pin reviewed dependencies/base images and CI actions, document exception expiry and remediation.
+- [ ] Test unauthorized requests, credential absence, invalid tokens, limit behavior, and private metrics endpoints.
+
+**Exit:** no unresolved exploitable critical/high findings without explicit time-bounded acceptance; negative auth tests pass; documented threat model and secret rotation.
+
+## Phase 3 — P0: Ingestion, persistence and resilience
+
+- [ ] Introduce stable event IDs, idempotent writes and schema migrations with compatibility and rollback guidance.
+- [ ] Define bounded connection pools, retry budgets, graceful shutdown, warehouse failure and backpressure semantics; verify PostgreSQL and document Snowflake validation boundary.
+- [ ] Add optional durable outbox/spool for Firehose replay, bounded retention and deduplication; use batch delivery with partial failure handling. Preserve primary-ingestion availability and explicitly document at-least-once semantics and failure windows.
+- [ ] Test duplicate requests, replica loss, restarts, queue pressure, DB outage/recovery, AWS throttling and partial failures.
+
+**Exit:** committed primary events survive tested restart/recovery; retry duplicates are handled; replay behavior is evidenced; Go race tests and full-stack smoke tests pass.
+
+## Phase 4 — P1: Operational monitoring and incident management
+
+- [ ] Persist model/version/feature baselines and drift events with window definitions; add deduplicated alerts, acknowledgment, resolution and audit history.
+- [ ] Add Prometheus alert rules for availability, errors, latency, drift, warehouse and mirror pressure; test rule firing, notification and recovery using a local sink.
+- [ ] Add structured correlation IDs/logs, bounded-cardinality metrics, actionable dashboards and runbooks; keep LLM summaries advisory, redact sensitive data and test fallback/timeouts.
+- [ ] Define service indicators, error budgets and escalation/incident workflow; rehearse a failed dependency and restoration.
+
+**Exit:** a synthetic drift event generates a persisted alert, observable notification and acknowledgment; fault drill records diagnosis and recovery.
+
+## Phase 5 — P1: Deployment and recovery
+
+- [ ] Reconcile existing Helm/Kubernetes assets with the reference services; validate renders, readiness/startup/liveness, resource limits, security contexts, network policies and rollout/rollback.
+- [ ] Version DB migrations; perform backup/restore drill with test data and record actual recovery time/data loss.
+- [ ] Validate Terraform and least-privilege workload identity; create opt-in, budget-bounded live Firehose-to-S3 smoke test with disposable data/prefix, encryption and cleanup. No billable deployment in ordinary CI.
+- [ ] Provide environment-specific installation, upgrade, rollback, retention and secrets documentation.
+
+**Exit:** clean staging deployment, smoke tests, rollback and recovery evidence linked. Live cloud and Snowflake remain unverified until separately executed; do not claim those environments are ready without evidence.
+
+## Phase 6 — P1: Performance and quality evidence
+
+- [ ] Benchmark native C++ and end-to-end HTTP/warehouse paths; run reproducible load/soak scenarios and report p50/p95/p99, throughput, errors, CPU/memory and environment.
+- [ ] Evaluate drift detection with documented representative labeled data, leakage controls, varied shifts and zero-bin cases; report false positives/negatives and uncertainty. If unavailable, explicitly scope v0.2.0 to synthetic/reference validation.
+- [ ] Establish a versioned baseline and regression limits on comparable runners; add contract, integration and failure-path coverage.
+
+**Initial proposed targets (not measured):** 100 events/s sustained for 30 minutes on a documented staging profile, ingestion p95 <= 200 ms, <0.1% unexpected request failures, no accepted primary event loss in the defined restart test, >=80% line coverage for changed critical modules. Revise targets based on measured baseline and record reasons; no uptime claim without observation over the stated window.
+
+**Exit:** raw results, scripts, commit SHA, runtime/hardware and explicit limitations published; targets met or release scope adjusted transparently.
+
+## Phase 7 — P0 release gate: v0.2.0
+
+- [ ] Reconcile changelog with actual v0.1.1 release and add v0.2.0 notes covering compatibility, security, upgrades and limitations.
+- [ ] Fix tag-specific release notes lookup; validate tagged source and changelog, all required CI/security/integration gates and main ancestry.
+- [ ] Build all reference application images (ingestion, drift, LLM guard, dashboard); scan them, publish versioned GHCR tags and record immutable digests, SBOMs, provenance and source archive SHA-256. Do not advance latest before candidate validation.
+- [ ] Verify assets and checksums, pull images by digest, smoke-test the exact released stack, document prior known-good deployment and rollback.
+- [ ] Publish release only after the scoped exit criteria are verified. Record commit, PRs, workflow links, artifacts, digests, performance evidence and unresolved limitations; mark roadmap items complete only with evidence.
+
+### Promotion policy
+
+One focused PR per work package; require relevant checks and review before merging. Keep the README checklist linked to this document. No automatic claim of 100% production readiness from CI alone. A production deployment additionally needs environment-specific security, capacity, recovery, privacy and operational sign-off.
+
+### Release procedure (maintainer, after gates)
+
+From a clean checkout of verified main, review the v0.2.0 changelog and release workflow, then create and push an annotated v0.2.0 tag. The existing tag-triggered workflow must be updated and verified first. Inspect GitHub Releases, Actions and GHCR for successful publication and record the digest-based smoke test. Do not overwrite an existing release tag if publication fails; fix and use the documented recovery policy.
