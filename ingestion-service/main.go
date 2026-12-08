@@ -12,16 +12,19 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
+	"encoding/hex"
 	"errors"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"strings"
-	"unicode"
 	"time"
+	"unicode"
 
 	_ "github.com/lib/pq"
 	"github.com/prometheus/client_golang/prometheus"
@@ -56,6 +59,7 @@ func init() {
 // ---------------------------------------------------------------------------
 
 type InferenceLog struct {
+	EventID string `json:"event_id,omitempty"`
 	ModelID      string                 `json:"model_id"`
 	ModelVersion string                 `json:"model_version,omitempty"`
 	LatencyMs    int                    `json:"latency_ms"`
@@ -68,6 +72,9 @@ type InferenceLog struct {
 
 // Validate storage-compatible fields before attempting warehouse writes.
 func (entry InferenceLog) valid() bool {
+	if entry.EventID != "" && !validEventID(entry.EventID) {
+		return false
+	}
 	if strings.TrimSpace(entry.ModelID) == "" || len(entry.ModelID) > 128 || len(entry.ModelVersion) > 128 || len(entry.Status) > 64 {
 		return false
 	}
@@ -82,6 +89,55 @@ func (entry InferenceLog) valid() bool {
 		}
 	}
 	return true
+}
+
+// IDs are scoped to the dedicated warehouse, not to an individual model.
+func validEventID(id string) bool {
+	if len(id) < 1 || len(id) > 128 {
+		return false
+	}
+	for _, ch := range id {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_' || ch == '.') {
+			return false
+		}
+	}
+	return true
+}
+
+// Hash the normalized client payload before assigning a server timestamp.
+// Identical retries with an omitted timestamp therefore have the same hash.
+func payloadFingerprint(entry InferenceLog) (string, error) {
+	entry.EventID = ""
+	entry.Timestamp = entry.Timestamp.UTC()
+	if entry.Status == "" {
+		entry.Status = "ok"
+	}
+	payload, err := json.Marshal(entry)
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256(payload)
+	return hex.EncodeToString(digest[:]), nil
+}
+
+func generatedEventID() (string, error) {
+	var bytes [16]byte
+	if _, err := rand.Read(bytes[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(bytes[:]), nil
+}
+
+func warehouseReady(ctx context.Context) bool {
+	if configuredWarehouse() != "postgres" || db == nil {
+		return false
+	}
+	rows, err := db.QueryContext(ctx, "SELECT event_id, payload_sha256 FROM public.inference_logs LIMIT 0")
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	return rows.Err() == nil
 }
 
 func configuredWarehouse() string {
@@ -117,7 +173,7 @@ func readyHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
-	if configuredWarehouse() != "postgres" || db == nil || db.PingContext(ctx) != nil {
+	if !warehouseReady(ctx) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		json.NewEncoder(w).Encode(map[string]string{"status": "degraded"})
 		return
@@ -164,6 +220,7 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 	var entry InferenceLog
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()
+	decoder.UseNumber()
 	err := decoder.Decode(&entry)
 	if err == nil {
 		var extra json.RawMessage
@@ -194,6 +251,19 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 	if entry.Status == "" {
 		entry.Status = "ok"
 	}
+	fingerprint, err := payloadFingerprint(entry)
+	if err != nil {
+		ingestTotal.WithLabelValues("invalid").Inc()
+		http.Error(w, "invalid telemetry fields", http.StatusUnprocessableEntity)
+		return
+	}
+	if entry.EventID == "" {
+		entry.EventID, err = generatedEventID()
+		if err != nil {
+			http.Error(w, "event identity unavailable", http.StatusServiceUnavailable)
+			return
+		}
+	}
 	if entry.Timestamp.IsZero() {
 		entry.Timestamp = time.Now().UTC()
 	}
@@ -211,18 +281,43 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid telemetry fields", http.StatusUnprocessableEntity)
 		return
 	}
-	_, err = db.ExecContext(ctx, `
-		INSERT INTO inference_logs
-		  (model_id, model_version, latency_ms, tokens_in, tokens_out, status, features, created_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+	result, err := db.ExecContext(ctx, `
+		INSERT INTO public.inference_logs
+		  (model_id, model_version, latency_ms, tokens_in, tokens_out, status, features, created_at, event_id, payload_sha256)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		ON CONFLICT (event_id) DO NOTHING`,
 		entry.ModelID, entry.ModelVersion, entry.LatencyMs,
 		entry.TokensIn, entry.TokensOut, entry.Status,
-		string(featuresJSON), entry.Timestamp,
+		string(featuresJSON), entry.Timestamp, entry.EventID, fingerprint,
 	)
 	if err != nil {
 		log.Print("warehouse insert failed")
 		ingestTotal.WithLabelValues("db_error").Inc()
 		http.Error(w, "warehouse unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		http.Error(w, "warehouse unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if affected == 0 {
+		// Separate statement observes the committed winner of a concurrent insert.
+		var stored string
+		err = db.QueryRowContext(ctx, "SELECT payload_sha256 FROM public.inference_logs WHERE event_id = $1", entry.EventID).Scan(&stored)
+		if err != nil {
+			http.Error(w, "warehouse unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if stored != fingerprint {
+			ingestTotal.WithLabelValues("conflict").Inc()
+			http.Error(w, "event identity already used for different telemetry", http.StatusConflict)
+			return
+		}
+		ingestTotal.WithLabelValues("duplicate").Inc()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		json.NewEncoder(w).Encode(map[string]string{"status": "accepted", "event_id": entry.EventID})
 		return
 	}
 
@@ -236,7 +331,7 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 	ingestTotal.WithLabelValues("ok").Inc()
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusAccepted)
-	json.NewEncoder(w).Encode(map[string]string{"status": "accepted"})
+	json.NewEncoder(w).Encode(map[string]string{"status": "accepted", "event_id": entry.EventID})
 }
 
 // ---------------------------------------------------------------------------
@@ -277,6 +372,12 @@ func main() {
 	}
 	if pingErr != nil {
 		log.Fatal("could not connect to postgres")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ready := warehouseReady(ctx)
+	cancel()
+	if !ready {
+		log.Fatal("warehouse schema or identity permissions unavailable; apply migration 002")
 	}
 	log.Println("connected to postgres")
 
