@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import platform
 import random
 import statistics
@@ -21,17 +22,31 @@ from pathlib import Path
 SEED = 20260718
 PSI_THRESHOLD = 0.2
 KS_THRESHOLD = 0.1
+EPSILON = 1e-6
 
 
-def score(expected: list[float], actual: list[float]) -> tuple[float, float, bool]:
-    psi = sum((a - e) * math.log(a / e) for e, a in zip(expected, actual) if e > 0 and a > 0)
+def score(expected: list[float], actual: list[float], psi_threshold: float = PSI_THRESHOLD,
+          ks_threshold: float = KS_THRESHOLD) -> tuple[float, float, bool]:
+    if not 1 <= len(expected) == len(actual) <= 4096:
+        raise ValueError("invalid histogram dimensions")
+    if any(not math.isfinite(x) or x < 0 for weights in (expected, actual) for x in weights):
+        raise ValueError("invalid histogram weight")
     exp_total, act_total = sum(expected), sum(actual)
-    exp_cdf = act_cdf = ks = 0.0
+    if not all(math.isfinite(x) and x > 0 for x in (exp_total, act_total)):
+        raise ValueError("invalid histogram total")
+    if not (math.isfinite(psi_threshold) and psi_threshold >= 0 and 0 <= ks_threshold <= 1):
+        raise ValueError("invalid thresholds")
+    exp_cdf = act_cdf = ks = psi = 0.0
+    denominator = 1.0 + EPSILON * len(expected)
     for e, a in zip(expected, actual):
-        exp_cdf += e / exp_total if exp_total else 0.0
-        act_cdf += a / act_total if act_total else 0.0
+        p, q = e / exp_total, a / act_total
+        e, a = (p + EPSILON) / denominator, (q + EPSILON) / denominator
+        psi += (a - e) * (math.log(a) - math.log(e))
+        exp_cdf += p
+        act_cdf += q
         ks = max(ks, abs(exp_cdf - act_cdf))
-    return psi, ks, psi > PSI_THRESHOLD or ks > KS_THRESHOLD
+    ks = min(1.0, ks)
+    return psi, ks, psi > psi_threshold or ks > ks_threshold
 
 
 def percentile(values: list[float], q: float) -> float:
@@ -59,7 +74,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--iterations", type=int, default=20_000)
     parser.add_argument("--evaluation-samples", type=int, default=2_000)
-    parser.add_argument("--output", type=Path, default=Path("benchmarks/latest.json"))
+    parser.add_argument("--output", type=Path, default=Path("benchmarks/contract-v2.json"))
     args = parser.parse_args()
     if args.iterations < 100 or args.evaluation_samples < 100:
         parser.error("iterations and evaluation samples must be at least 100")
@@ -98,7 +113,10 @@ def main() -> int:
     f1 = 2 * precision * recall / (precision + recall) if precision + recall else 0.0
 
     result = {
-        "schema_version": 1,
+        "schema_version": 2,
+        "contract_version": 2,
+        "commit_sha": os.environ.get("GITHUB_SHA"),
+        "decision_rule": {"psi_threshold": PSI_THRESHOLD, "ks_threshold": KS_THRESHOLD, "epsilon": EPSILON},
         "benchmark": "python-reference-drift-decision",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "seed": SEED,
