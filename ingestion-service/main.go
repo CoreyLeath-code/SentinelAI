@@ -139,8 +139,16 @@ func warehouseReady(ctx context.Context) bool {
 	if err != nil {
 		return false
 	}
-	defer rows.Close()
-	return rows.Err() == nil
+	if err := rows.Close(); err != nil || rows.Err() != nil {
+		return false
+	}
+	if outboxCapture {
+		var exists bool
+		if err := db.QueryRowContext(ctx, "SELECT singleton FROM public.firehose_outbox_budget WHERE singleton").Scan(&exists); err != nil || !exists {
+			return false
+		}
+	}
+	return true
 }
 
 func configuredWarehouse() string {
@@ -156,6 +164,7 @@ func configuredWarehouse() string {
 // ---------------------------------------------------------------------------
 
 var draining atomic.Bool
+var outboxCapture bool
 var db *sql.DB
 var firehoseMirror *firehoseDispatcher
 
@@ -291,7 +300,27 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid telemetry fields", http.StatusUnprocessableEntity)
 		return
 	}
-	result, err := db.ExecContext(ctx, `
+	var executor interface {
+		ExecContext(context.Context, string, ...any) (sql.Result, error)
+		QueryRowContext(context.Context, string, ...any) *sql.Row
+	} = db
+	var tx *sql.Tx
+	var outboxPayload []byte
+	if outboxCapture {
+		outboxPayload, err = encodeFirehoseRecord(entry)
+		if err != nil || len(outboxPayload) > maxFirehoseRecordBytes {
+			http.Error(w, "telemetry exceeds durable mirror record limit", http.StatusUnprocessableEntity)
+			return
+		}
+		tx, err = db.BeginTx(ctx, nil)
+		if err != nil {
+			http.Error(w, "warehouse unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		defer tx.Rollback()
+		executor = tx
+	}
+	result, err := executor.ExecContext(ctx, `
 		INSERT INTO public.inference_logs
 		  (model_id, model_version, latency_ms, tokens_in, tokens_out, status, features, created_at, event_id, payload_sha256)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
@@ -314,7 +343,7 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 	if affected == 0 {
 		// Separate statement observes the committed winner of a concurrent insert.
 		var stored string
-		err = db.QueryRowContext(ctx, "SELECT payload_sha256 FROM public.inference_logs WHERE event_id = $1", entry.EventID).Scan(&stored)
+		err = executor.QueryRowContext(ctx, "SELECT payload_sha256 FROM public.inference_logs WHERE event_id = $1", entry.EventID).Scan(&stored)
 		if err != nil {
 			http.Error(w, "warehouse unavailable", http.StatusServiceUnavailable)
 			return
@@ -329,6 +358,24 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		json.NewEncoder(w).Encode(map[string]string{"status": "accepted", "event_id": entry.EventID})
 		return
+	}
+
+	if tx != nil {
+		if err := captureOutbox(ctx, tx, entry.EventID, outboxPayload); err != nil {
+			if errors.Is(err, errOutboxFull) {
+				ingestTotal.WithLabelValues("outbox_full").Inc()
+			} else {
+				ingestTotal.WithLabelValues("outbox_error").Inc()
+			}
+			http.Error(w, "durable mirror unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if err := tx.Commit(); err != nil {
+			ingestTotal.WithLabelValues("db_error").Inc()
+			http.Error(w, "warehouse unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		firehoseRecordsTotal.WithLabelValues("outbox_captured").Inc()
 	}
 
 	// The AWS path is intentionally a non-blocking mirror. Queue pressure or a
@@ -349,6 +396,11 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 func main() {
+	var captureErr error
+	outboxCapture, captureErr = configuredOutboxCapture()
+	if captureErr != nil {
+		log.Fatal("invalid outbox capture configuration")
+	}
 	warehouseMode := configuredWarehouse()
 	if warehouseMode != "postgres" {
 		log.Fatal("unsupported warehouse mode; PostgreSQL is required for durable ingestion")
@@ -387,7 +439,7 @@ func main() {
 	ready := warehouseReady(ctx)
 	cancel()
 	if !ready {
-		log.Fatal("warehouse schema or identity permissions unavailable; apply migration 002")
+		log.Fatal("warehouse schema or identity permissions unavailable; apply required migrations")
 	}
 	log.Println("connected to postgres")
 
