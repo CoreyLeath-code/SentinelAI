@@ -24,6 +24,8 @@ services:
     build: ./ingestion-service
     restart: unless-stopped
     environment:
+      INGESTION_AUTH_MODE: ${INGESTION_AUTH_MODE:-required}
+      INGESTION_BEARER_TOKEN: ${INGESTION_BEARER_TOKEN:-}
       WAREHOUSE_MODE: ${WAREHOUSE_MODE:-postgres}
       DATABASE_URL:   ${DATABASE_URL:?Set DATABASE_URL in .env}
       PORT:           "8080"
@@ -62,7 +64,7 @@ services:
     image: nginx/nginx-prometheus-exporter:1.4.0
     restart: unless-stopped
     command:
-      - "--nginx.scrape-uri=http://ingestion-load-balancer:8080/nginx_status"
+      - "--nginx.scrape-uri=http://ingestion-load-balancer:8081/nginx_status"
     depends_on:
       - ingestion-load-balancer
 
