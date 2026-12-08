@@ -44,6 +44,8 @@ func TestOperationMetricsRecordAuthenticationOutcomes(t *testing.T) {
 		t.Fatalf("missing authentication = %d", response.Code)
 	}
 	t.Setenv("INGESTION_BEARER_TOKEN", "")
+	// Authentication captures configuration at router construction, as at startup.
+	mux = newMux()
 	response = httptest.NewRecorder()
 	mux.ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/log", nil))
 	if response.Code != http.StatusServiceUnavailable {
