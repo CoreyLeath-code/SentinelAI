@@ -75,6 +75,31 @@ class ReceiptHandler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
 
+    def do_GET(self):
+        if self.path != "/metrics":
+            self.reply(404)
+            return
+        # Aggregate-only metrics on the same private loopback reference listener.
+        lines = []
+        try:
+            row = query(self.server.dsn, "SELECT * FROM public.incident_notification_health()", ())
+            if row is None:
+                raise ValueError("missing notification budget")
+            names = ("pending", "quarantined", "retrying", "expired_leases",
+                     "oldest_pending_seconds", "capacity", "ledger_consistent")
+            lines.append("sentinel_incident_notification_snapshot_ok 1")
+            for name, value in zip(names, row):
+                lines.append(f"sentinel_incident_notification_{name} {int(value) if isinstance(value, bool) else value}")
+        except (psycopg2.Error, ValueError):
+            lines = ["sentinel_incident_notification_snapshot_ok 0"]
+        body = ("\n".join(lines) + "\n").encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; version=0.0.4")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
         if self.path != "/incident-notifications":
             self.reply(404)
