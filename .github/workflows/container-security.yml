@@ -1,0 +1,79 @@
+name: Container Runtime Security
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Restricted application runtime
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_PASSWORD: ci-only-local-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, observed CI resolution
+        with:
+          persist-credentials: false
+      - name: Build and start restricted application containers
+        run: docker compose up --build --wait --wait-timeout 180 ingestion-service drift-engine llm-guard streamlit-dashboard
+      - name: Assert runtime user, privileges, filesystem and resource budgets
+        run: |
+          for service in ingestion-service drift-engine llm-guard streamlit-dashboard; do
+            id="$(docker compose ps -q "$service")"
+            test -n "$id"
+            test "$(docker exec "$id" id -u)" = 10001
+            test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$id")" = true
+            test "$(docker inspect --format '{{json .HostConfig.CapDrop}}' "$id")" = '["ALL"]'
+            docker inspect --format '{{json .HostConfig.SecurityOpt}}' "$id" | grep -F no-new-privileges
+            test "$(docker inspect --format '{{.HostConfig.Memory}}' "$id")" -gt 0
+            test "$(docker inspect --format '{{.HostConfig.PidsLimit}}' "$id")" -gt 0
+            docker exec "$id" sh -c 'test -w /tmp && test ! -w /app && grep -Eq "^NoNewPrivs:[[:space:]]+1$" /proc/self/status && grep -Eq "^CapEff:[[:space:]]+0+$" /proc/self/status'
+          done
+      - name: Clean up
+        if: always()
+        run: docker compose down --volumes
+
+  image-inventory:
+    name: Image vulnerability inventory (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [ingestion-service, drift-engine, llm-guard, streamlit-dashboard]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build application image
+        run: docker build -t sentinelai-audit:local "./${{ matrix.service }}"
+      - name: Export exact built image for scanning
+        run: |
+          mkdir -p scan
+          docker image inspect sentinelai-audit:local --format '{{.Id}}' > scan/image-id.txt
+          docker save sentinelai-audit:local -o "$RUNNER_TEMP/sentinel-image.tar"
+      - name: Collect vulnerability inventory and SBOM
+        run: |
+          docker run --rm -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
+            -v "$PWD/scan:/scan" aquasec/trivy:0.77.0 image --input /image.tar \
+            --scanners vuln --severity HIGH,CRITICAL --format json --output /scan/vulnerabilities.json --exit-code 0
+          docker run --rm -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
+            -v "$PWD/scan:/scan" aquasec/trivy:0.77.0 image --input /image.tar \
+            --format cyclonedx --output /scan/sbom.cdx.json
+          test -s scan/vulnerabilities.json
+          test -s scan/sbom.cdx.json
+      - name: Upload scan evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: image-security-${{ matrix.service }}-${{ github.sha }}
+          path: scan/
+          if-no-files-found: error
+          retention-days: 30
