@@ -153,8 +153,8 @@ SIGNALS = {
     "availability": ("unavailable", "outage", "connection refused"),
 }
 SENSITIVE_OUTPUT = re.compile(
-    r"(?i)\\b(?:bearer\\s+[^\\s,;]+|(?:password|passwd|secret|api[_ -]?key|token)"
-    r"\\s*[:=]\\s*[^\\s,;]+|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})"
+    r"(?i)\b(?:bearer\s+[^\s,;]+|(?:password|passwd|secret|api[_ -]?key|token)"
+    r"\s*[:=]\s*[^\s,;]+|[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})"
 )
 
 
@@ -218,8 +218,8 @@ def _ollama_summarize(log_data: str) -> Optional[str]:
             result = data.get("response") if isinstance(data, dict) else None
             if not isinstance(result, str) or not result.strip():
                 return None
-            return SENSITIVE_OUTPUT.sub("[REDACTED]", result[:MAX_SUMMARY_CHARS])
-    except (requests.RequestException, ValueError):
+            return SENSITIVE_OUTPUT.sub("[REDACTED]", result)[:MAX_SUMMARY_CHARS]
+    except (requests.RequestException, ValueError, RecursionError):
         pass
     return None
 
