@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
+from prometheus_client import REGISTRY
 
 HERE = Path(__file__).resolve().parent
 SPEC = importlib.util.spec_from_file_location("sentinel_drift_server", HERE / "server.py")
@@ -61,6 +62,21 @@ class DriftContract(unittest.TestCase):
                 result = self.client.post("/drift", json=payload, headers={"Authorization": "Bearer " + token})
                 self.assertEqual(result.status_code, 200, result.text)
         self.assertEqual(self.client.get("/health").status_code, 200)
+
+    def test_operation_http_metrics_include_auth_failures(self):
+        def count(code):
+            return REGISTRY.get_sample_value("drift_http_requests_total", {"code": code}) or 0
+
+        before = {code: count(code) for code in ("401", "503")}
+        duration = REGISTRY.get_sample_value("drift_http_request_seconds_count") or 0
+        with patch.dict(os.environ, {"DRIFT_AUTH_MODE": "required", "DRIFT_BEARER_TOKEN": "m" * 64}):
+            self.assertEqual(self.client.post("/drift", content=b"invalid").status_code, 401)
+        with patch.dict(os.environ, {"DRIFT_AUTH_MODE": "required", "DRIFT_BEARER_TOKEN": ""}):
+            self.assertEqual(self.client.post("/drift", content=b"invalid").status_code, 503)
+        self.assertEqual(self.client.get("/health").status_code, 200)
+        self.assertEqual(count("401"), before["401"] + 1)
+        self.assertEqual(count("503"), before["503"] + 1)
+        self.assertEqual(REGISTRY.get_sample_value("drift_http_request_seconds_count"), duration + 2)
 
     def test_native_api_parity(self):
         cases = [([1, 1], [1, 1]), ([0.2, 0.8], [0.8, 0.2]), ([0, 1], [1, 0]), ([0.5, 0.5], [0.49, 0.51])]
