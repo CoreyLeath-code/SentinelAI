@@ -94,6 +94,17 @@ public:
         if (pos != input.size() || expected.empty() || expected.size() != actual.size()) fail();
     }
 };
+// Deployment thresholds: finite, nonnegative; KS cannot exceed one.
+double threshold(const char* name, double fallback, double maximum) {
+    const char* raw = std::getenv(name);
+    if (raw == nullptr) return fallback;
+    char* end = nullptr;
+    const double value = std::strtod(raw, &end);
+    if (end == raw || *end != '\0' || !std::isfinite(value) || value < 0 || value > maximum)
+        throw std::invalid_argument("invalid threshold configuration");
+    return value;
+}
+constexpr double epsilon = 1e-6;
 } // namespace
 
 int main() {
@@ -113,8 +124,15 @@ int main() {
         std::cout << "{\"error\":\"invalid histogram input\"}\n";
         return 2;
     }
-    // Preserve the v0.1.x decision rule in this validation-only work package.
-    // Normalization and zero-bin smoothing require a separately versioned contract.
+    double psi_threshold, ks_threshold;
+    try {
+        psi_threshold = threshold("DRIFT_PSI_THRESHOLD", 0.2, std::numeric_limits<double>::max());
+        ks_threshold = threshold("DRIFT_KS_THRESHOLD", 0.1, 1.0);
+    } catch (const std::invalid_argument&) {
+        std::cout << "{\"error\":\"invalid threshold configuration\"}\n";
+        return 3;
+    }
+    // v2: normalize counts, then smooth probabilities for PSI only.
     const double exp_total = std::accumulate(expected.begin(), expected.end(), 0.0);
     const double act_total = std::accumulate(actual.begin(), actual.end(), 0.0);
     if (!std::isfinite(exp_total) || !std::isfinite(act_total)) {
@@ -123,10 +141,12 @@ int main() {
     }
     double psi = 0, ks = 0, exp_cdf = 0, act_cdf = 0;
     for (std::size_t i = 0; i < expected.size(); ++i) {
-        const double e = expected[i], a = actual[i];
-        if (e > 0 && a > 0) psi += (a - e) * (std::log(a) - std::log(e));
-        exp_cdf += e / exp_total;
-        act_cdf += a / act_total;
+        const double p = expected[i] / exp_total, q = actual[i] / act_total;
+        const double denominator = 1.0 + epsilon * expected.size();
+        const double e = (p + epsilon) / denominator, a = (q + epsilon) / denominator;
+        psi += (a - e) * (std::log(a) - std::log(e));
+        exp_cdf += p;
+        act_cdf += q;
         ks = std::max(ks, std::fabs(exp_cdf - act_cdf));
     }
     if (!std::isfinite(psi)) {
@@ -136,6 +156,8 @@ int main() {
     ks = std::min(1.0, ks);
     std::cout << std::setprecision(std::numeric_limits<double>::max_digits10)
               << "{\"psi\":" << psi << ",\"ks_stat\":" << ks
-              << ",\"drift_detected\":" << (psi > 0.2 || ks > 0.1 ? "true" : "false")
+              << ",\"contract_version\":2"
+              << ",\"psi_threshold\":" << psi_threshold << ",\"ks_threshold\":" << ks_threshold
+              << ",\"drift_detected\":" << (psi > psi_threshold || ks > ks_threshold ? "true" : "false")
               << "}\n";
 }
