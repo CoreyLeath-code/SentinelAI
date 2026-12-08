@@ -1,5 +1,6 @@
 # Required: use verified immutable image references and pre-existing Secrets.
 # This chart deliberately does not install a database or expose a public API.
+rolloutToken: initial
 warehouse:
   cidr: ""
   port: 5432
