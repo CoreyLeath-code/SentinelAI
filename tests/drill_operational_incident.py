@@ -18,7 +18,7 @@ from incident_notifications import ReceiptServer, deliver_one, query
 HOST = "127.0.0.1"
 
 
-def http(port, path, payload=None, token=None):
+def request_http(port, path, payload=None, token=None):
     connection = http.client.HTTPConnection(HOST, port, timeout=15)
     headers = {}
     if token:
@@ -87,7 +87,7 @@ def run_drill(binary):
                     receipt_thread.start()
                     try:
                         def send(payload, expected=200):
-                            status, raw = http(port, "/drift", payload, token)
+                            status, raw = request_http(port, "/drift", payload, token)
                             assert status == expected, (status, expected)
                             body = json.loads(raw)
                             if expected == 200:
@@ -96,7 +96,7 @@ def run_drill(binary):
                             return body
 
                         def health():
-                            status, body = http(receipt_port, "/metrics")
+                            status, body = request_http(receipt_port, "/metrics")
                             assert status == 200
                             return dict(line.split() for line in body.splitlines())
 
