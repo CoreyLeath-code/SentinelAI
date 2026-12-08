@@ -6,6 +6,7 @@ import math
 import os
 import subprocess
 import time
+import uuid
 from datetime import timedelta, timezone
 from threading import BoundedSemaphore
 from typing import Annotated, Literal
@@ -120,19 +121,38 @@ class OperationMetrics:
             await self.app(scope, receive, send)
             return
         started = time.monotonic()
+        request_id = uuid.uuid4().hex
         code = 500
+        completed = False
+        response_started = False
 
         async def observe(message):
-            nonlocal code
+            nonlocal code, response_started
             if message["type"] == "http.response.start":
                 code = message["status"]
+                response_started = True
+                headers = [(k, v) for k, v in message.get("headers", []) if k.lower() != b"x-request-id"]
+                message = {**message, "headers": headers + [(b"x-request-id", request_id.encode("ascii"))]}
             await send(message)
 
         try:
             await self.app(scope, receive, observe)
+            completed = response_started
+        except Exception:
+            if response_started:
+                raise
+            # Do not echo an exception or payload into a response or request log.
+            await JSONResponse({"detail": "internal service error"}, status_code=500)(scope, receive, observe)
         finally:
+            elapsed = time.monotonic() - started
             HTTP_REQUESTS.labels(code=str(code) if 100 <= code <= 599 else "other").inc()
-            HTTP_DURATION.observe(time.monotonic() - started)
+            HTTP_DURATION.observe(elapsed)
+            print(json.dumps({
+                "event": "operation_completed", "service": "drift-engine", "operation": "drift",
+                "request_id": request_id, "status": code, "duration_ms": round(elapsed * 1000, 3),
+                "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "completed": completed,
+            }), flush=True)
 
 
 app.add_middleware(OperationMetrics)

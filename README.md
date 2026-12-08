@@ -536,3 +536,7 @@ Reference Prometheus profiles evaluate service scrape health, gateway and wareho
 ### Service reliability objectives
 
 Reference Prometheus recording rules track observed rolling availability and latency, error-budget remaining and multi-window availability burn alerts. See [service SLOs and error budgets](docs/service-slos.md) for targets, coverage limitations and triage.
+
+### Structured request correlation
+
+Operation responses include a server-generated `X-Request-ID` that correlates privacy-conscious application and reference gateway JSON records. See [request correlation and operator workflow](docs/request-correlation.md).

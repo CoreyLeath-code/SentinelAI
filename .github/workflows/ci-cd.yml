@@ -424,6 +424,8 @@ jobs:
           for service in ingestion-service drift-engine llm-guard; do
             test -z "$(docker port "$(docker compose ps -q "$service")")"
           done
+      - name: Verify structured request correlation and privacy
+        run: python3 tests/verify_request_correlation.py
       - name: Clean up
         if: always()
         run: |

@@ -27,4 +27,4 @@ EXPOSE 7070
 HEALTHCHECK --interval=15s --timeout=5s --start-period=10s --retries=3 \
     CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:7070/health')"
 
-CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "7070"]
+CMD ["uvicorn", "server:app", "--no-access-log", "--host", "0.0.0.0", "--port", "7070"]
