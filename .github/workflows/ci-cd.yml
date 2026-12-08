@@ -261,6 +261,43 @@ jobs:
           test "$(send '{"model_id":"after-outage","latency_ms":13}')" = 202
           docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE model_id IN ('before-outage','after-outage')" | grep -qx 2
           docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE model_id IN ('invalid','during-outage')" | grep -qx 0
+      - name: Verify concurrent idempotency and conflict handling
+        run: |
+          python3 - <<'PY'
+          import concurrent.futures
+          import json
+          import os
+          import urllib.error
+          import urllib.request
+
+          def send(payload):
+              request = urllib.request.Request("http://localhost:8080/log",
+                  data=json.dumps(payload).encode(),
+                  headers={"Authorization": "Bearer " + os.environ["INGESTION_BEARER_TOKEN"],
+                           "Content-Type": "application/json"})
+              try:
+                  with urllib.request.urlopen(request, timeout=15) as response:
+                      return response.status, json.load(response)
+              except urllib.error.HTTPError as error:
+                  return error.code, {}
+          payload = {"model_id": "dedup-ci", "event_id": "ci-stable-event", "latency_ms": 42}
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              results = list(pool.map(send, [payload] * 16))
+          assert all(status == 202 and body["event_id"] == "ci-stable-event" for status, body in results), results
+          assert send(dict(payload, latency_ms=43))[0] == 409
+          a, first = send({"model_id": "generated-ci"})
+          b, second = send({"model_id": "generated-ci"})
+          assert a == b == 202 and first["event_id"] != second["event_id"]
+          PY
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE event_id='ci-stable-event'" | grep -qx 1
+          docker compose restart ingestion-service
+          for attempt in $(seq 1 40); do
+            if curl --max-time 5 --fail --silent http://localhost:8080/ready > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --max-time 5 --fail --silent http://localhost:8080/ready
+          test "$(curl --max-time 12 --silent --show-error -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"dedup-ci","event_id":"ci-stable-event","latency_ms":42}' http://localhost:8080/log)" = 202
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE event_id='ci-stable-event'" | grep -qx 1
       - name: Clean up
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
