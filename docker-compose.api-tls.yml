@@ -1,0 +1,39 @@
+# Compose v2.24.4+; trusted certificates required before startup.
+services:
+  ingestion-service:
+    environment:
+      INGESTION_AUTH_MODE: required
+      INGESTION_BEARER_TOKEN: ${INGESTION_BEARER_TOKEN:?Set INGESTION_BEARER_TOKEN}
+  ingestion-load-balancer:
+    ports: !override
+      - "${API_TLS_BIND_ADDRESS:-127.0.0.1}:8080:8080"
+    volumes:
+      - ./nginx/ingestion-tls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/api-tls:/run/api-tls:ro
+  drift-engine:
+    ports: !reset []
+    environment:
+      DRIFT_AUTH_MODE: required
+      DRIFT_BEARER_TOKEN: ${DRIFT_BEARER_TOKEN:?Set DRIFT_BEARER_TOKEN}
+  llm-guard:
+    ports: !reset []
+    environment:
+      GUARD_AUTH_MODE: required
+      GUARD_BEARER_TOKEN: ${GUARD_BEARER_TOKEN:?Set GUARD_BEARER_TOKEN}
+  ai-api-gateway:
+    image: nginx:1.27.5-alpine
+    restart: unless-stopped
+    ports:
+      - "${API_TLS_BIND_ADDRESS:-127.0.0.1}:7070:7070"
+      - "${API_TLS_BIND_ADDRESS:-127.0.0.1}:8000:8000"
+    volumes:
+      - ./nginx/ai-api-tls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/api-tls:/run/api-tls:ro
+    depends_on:
+      drift-engine:
+        condition: service_healthy
+      llm-guard:
+        condition: service_healthy
+  streamlit-dashboard:
+    environment:
+      INGESTION_URL: http://ingestion-service:8080
