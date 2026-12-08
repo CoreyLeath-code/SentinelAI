@@ -460,3 +460,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 ### Least-privilege local warehouse
 
 Use the optional [database role overlay](docs/database-roles.md) to provision independent ingestion, LLM Guard and read-only dashboard credentials. The base Compose configuration remains compatible with the existing shared DSN; production database TLS and secret management are separate requirements.
+
+### API HTTPS ingress
+
+The optional [API TLS overlay](docs/api-tls.md) provides certificate-verified HTTPS for ingestion, drift and LLM Guard with required bearer credentials and restricted public routes. Use the separate dashboard TLS and database roles overlays for their respective controls. Internal service traffic remains on the trusted local network.

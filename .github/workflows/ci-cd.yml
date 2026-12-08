@@ -242,3 +242,57 @@ jobs:
       - name: Clean up
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
+
+  api-tls:
+    name: API TLS and private route contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: ci-only-local-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_BEARER_TOKEN: "ci-ingestion-only-token-000000000000"
+      DRIFT_BEARER_TOKEN: "ci-drift-only-token-000000000000000"
+      GUARD_BEARER_TOKEN: "ci-guard-only-token-000000000000000"
+      INGESTION_AUTH_MODE: local
+      DRIFT_AUTH_MODE: local
+      GUARD_AUTH_MODE: local
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable certificate
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+            -keyout nginx/api-tls/tls.key -out nginx/api-tls/tls.crt
+          chmod 600 nginx/api-tls/tls.key
+      - name: Start API gateways
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.api-tls.yml up --build --wait --wait-timeout 180 ingestion-load-balancer ai-api-gateway
+      - name: Verify TLS, authentication and route allowlists
+        run: |
+          for port in 8080 7070 8000; do
+            curl --retry 5 --retry-connrefused --fail --silent --show-error --cacert nginx/api-tls/tls.crt "https://localhost:$port/health"
+            if curl --fail --silent "http://localhost:$port/health"; then
+              echo "Unexpected plaintext success on $port" >&2
+              exit 1
+            fi
+            for path in metrics docs openapi.json nginx_status; do
+              test "$(curl --silent --cacert nginx/api-tls/tls.crt -o /dev/null -w '%{http_code}' "https://localhost:$port/$path")" = 404
+            done
+          done
+          for endpoint in 8080/log 7070/drift 8000/summarize; do
+            test "$(curl --silent --cacert nginx/api-tls/tls.crt -o /dev/null -w '%{http_code}' -X POST "https://localhost:$endpoint" -d '{}')" = 401
+          done
+          test "$(curl --silent --cacert nginx/api-tls/tls.crt -o /dev/null -w '%{http_code}' -X POST https://localhost:7070/drift -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -d '{}')" = 401
+          curl --fail --silent --show-error --cacert nginx/api-tls/tls.crt https://localhost:7070/drift \
+            -H "Authorization: Bearer $DRIFT_BEARER_TOKEN" -H 'Content-Type: application/json' \
+            -d '{"model_id":"ci","feature_name":"latency","expected":[0.5,0.5],"actual":[0.5,0.5]}' | python3 -c 'import json,sys; assert json.load(sys.stdin)["contract_version"] == 2'
+          test "$(curl --silent --cacert nginx/api-tls/tls.crt -o /dev/null -w '%{http_code}' -X POST https://localhost:8000/summarize -H "Authorization: Bearer $GUARD_BEARER_TOKEN" -H 'Content-Type: application/json' -d '{}')" = 422
+          for service in ingestion-service drift-engine llm-guard; do
+            test -z "$(docker port "$(docker compose ps -q "$service")")"
+          done
+      - name: Clean up
+        if: always()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.api-tls.yml down --volumes
+          rm -f nginx/api-tls/tls.key nginx/api-tls/tls.crt
