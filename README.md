@@ -492,3 +492,7 @@ See [shutdown and bounded mirror queues](docs/ingestion-shutdown.md) for HTTP dr
 ### Durable Firehose outbox
 
 The optional transactional [outbox capture mode](docs/firehose-outbox.md) persists pending mirror records together with primary events. A separately configured delivery worker supports leased batch delivery, partial failure recovery and automatic retries; keep capture disabled in live deployments pending release gates.
+
+### Dead-letter recovery
+
+Durable delivery quarantines unconfirmed events after ten claimed attempts. A separately authorized operator may replay a specific event ID; dead letters remain subject to the shared bounded outbox budget. See [operator recovery procedure](docs/firehose-outbox.md).
