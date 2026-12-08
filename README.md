@@ -380,14 +380,21 @@ The perfect synthetic classification result is a regression signal for deliberat
 
 ---
 
-## Engineering roadmap
+## Production-readiness roadmap — v0.2.0
 
-- Add an ephemeral live-AWS integration test that proves Firehose delivery into a disposable S3 prefix without turning normal PR CI into a billable deployment.
-- Add `PutRecordBatch` batching and measured queue/backpressure benchmarks before claiming higher producer throughput.
-- Add a durable local spool or explicit replay mechanism for mirror records that cannot be lost on process termination.
-- Attach the writer policy through an EKS workload identity path and validate least-privilege IAM end to end.
-- Add Athena/Glue-compatible telemetry schemas only after a concrete query workload and reproducible evidence exist.
+Track implementation, acceptance criteria and release evidence in [PRODUCTION_ROADMAP.md](PRODUCTION_ROADMAP.md). The target is a hardened reference deployment, not an assertion of a running production service.
 
+| Phase | Priority | Status |
+|---|---|---|
+| 1. Drift engine correctness and API contract | P0 | Planned |
+| 2. Secure service boundaries and supply chain | P0 | Planned |
+| 3. Ingestion, persistence and resilience | P0 | Planned |
+| 4. Operational monitoring and incident management | P1 | Planned |
+| 5. Deployment and recovery | P1 | Planned |
+| 6. Performance and quality evidence | P1 | Planned |
+| 7. Release validation and publication | P0 release gate | Planned |
+
+**Next priority:** Phase 1 — validate histogram input and define a versioned statistical contract with native/API parity tests. Update phase status only when merged changes and linked verification evidence satisfy the exit criteria.
 
 ---
 
