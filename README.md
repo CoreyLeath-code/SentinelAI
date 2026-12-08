@@ -45,6 +45,10 @@ The Go ingestion service can optionally mirror accepted inference telemetry to A
 
 The versioned evidence measures a portable Python reference of the drift decision rule on seeded 32-bin synthetic histograms—not native C++ execution, HTTP latency, concurrent service load, Firehose/S3 throughput, or production drift-detection accuracy. The benchmark is a repeatable regression signal, not a claim of real-world model quality.
 
+## Drift input contract
+
+`POST /drift` accepts equal-length nonnegative finite numeric histograms of 1–4096 bins, with positive finite totals. The HTTP body is capped at 1 MiB; each service process allows four simultaneous native evaluations with a 10-second subprocess timeout. Invalid inputs return 422, oversized bodies return 413, unavailable/busy engines return 503, and native timeouts return 504. `/ready` checks the executable is present and executable; `/health` remains liveness. Run `python drift-engine/test_contract.py -v` after installing `drift-engine/requirements.txt` and `httpx`, with a C++17 compiler available. The statistical formula below remains the v0.1.x contract for this validation-only change.
+
 ## Formal decision rule
 
 Let $p=(p_1,...,p_B)$ and $q=(q_1,...,q_B)$ be expected and actual histogram-bin weights. The C++ engine computes
@@ -386,7 +390,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 
 | Phase | Priority | Status |
 |---|---|---|
-| 1. Drift engine correctness and API contract | P0 | Planned |
+| 1. Drift engine correctness and API contract | P0 | In progress |
 | 2. Secure service boundaries and supply chain | P0 | Planned |
 | 3. Ingestion, persistence and resilience | P0 | Planned |
 | 4. Operational monitoring and incident management | P1 | Planned |
@@ -394,7 +398,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 | 6. Performance and quality evidence | P1 | Planned |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Next priority:** Phase 1 — validate histogram input and define a versioned statistical contract with native/API parity tests. Update phase status only when merged changes and linked verification evidence satisfy the exit criteria.
+**Next priority:** Phase 1 — version PSI normalization, zero-bin smoothing and configurable thresholds; extend parity and benchmark evidence. Phase 1 remains in progress until all exit criteria are verified.
 
 ---
 
