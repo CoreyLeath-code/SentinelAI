@@ -27,7 +27,7 @@ deny sentinel_ingestion "$INGESTION_DB_PASSWORD" "SELECT model_id FROM inference
 deny sentinel_ingestion "$INGESTION_DB_PASSWORD" "INSERT INTO incident_summaries (summary) VALUES ('denied')"
 deny sentinel_guard "$GUARD_DB_PASSWORD" "INSERT INTO inference_logs (model_id) VALUES ('denied')"
 deny sentinel_guard "$GUARD_DB_PASSWORD" "SELECT summary FROM incident_summaries"
-deny sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SET default_transaction_read_only=off; INSERT INTO inference_logs (model_id) VALUES ('denied')"
+deny sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SET TRANSACTION READ WRITE; INSERT INTO inference_logs (model_id) VALUES ('denied')"
 deny sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SELECT features FROM inference_logs"
 deny sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SELECT details FROM incidents"
 deny sentinel_ingestion "$INGESTION_DB_PASSWORD" "CREATE TABLE public.denied (id int)"
