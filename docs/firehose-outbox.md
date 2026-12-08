@@ -4,7 +4,7 @@ The optional FIREHOSE_OUTBOX_CAPTURE=true mode atomically persists primary infer
 
 ## Migration and worker setup
 
-Back up existing databases, stop writers and workers, apply migrations 002, 003, 004 and 005 in order as the warehouse owner, and rerun the application role provisioner where applicable. Fresh volumes automatically apply the init scripts. Migration 004 adds expiring lease tokens, retry scheduling and an attempt counter. Migration 005 adds durable dead-letter state and explicit operator replay. Reprovision the worker role after migration 005. Preserve the additive schema and queue when rolling back; do not delete the volume.
+Back up existing databases, stop writers and workers, apply migrations 002, 003, 004, 005 and 006 in order as the warehouse owner, and rerun the application role provisioner where applicable. Fresh volumes automatically apply the init scripts. Migration 004 adds expiring lease tokens, retry scheduling and an attempt counter. Migration 005 adds durable dead-letter state and explicit operator replay. Reprovision the worker role after migration 005. Preserve the additive schema and queue when rolling back; do not delete the volume.
 
 Provision the separate sentinel_outbox_worker role as the database owner using docker/roles/outbox_worker.sql. Supply a strong unique OUTBOX_WORKER_DB_PASSWORD through the environment of psql (not on its command line). For an already configured Compose deployment, provision using a trusted admin session:
 
@@ -44,4 +44,18 @@ Use the ingestion binary with the distinct verified-TLS OUTBOX_OPERATOR_DATABASE
 ./sentinel-ingestion outbox-replay EVENT_ID
 ```
 
-This resets the chosen quarantined record's attempts and makes it eligible for delivery immediately; it increments replay_count and records last_replayed_at while the row exists. Repeating replay for an active or missing ID fails. Replay does not itself publish, increase capacity, or create a second primary event. There is no bulk replay or automatic purge. Metadata is removed on successful delivery, so these fields are not a permanent audit log. Restrict access, monitor dead letters and capacity, and define a reviewed retention/export policy before live use. CI uses a disposable database and fake publisher, testing final failure, crash quarantine, role isolation, replay and capacity recovery.
+This resets the chosen quarantined record's attempts and makes it eligible for delivery immediately; it increments replay_count and records last_replayed_at while the row exists. Repeating replay for an active or missing ID fails. Replay does not itself publish, increase capacity, or create a second primary event. There is no bulk replay or automatic payload purge. Queue metadata is removed on successful delivery, but migration 006 preserves recovery transitions in a separate audit table. Restrict access, monitor dead letters and capacity, and define a reviewed retention/export policy before live use. CI uses a disposable database and fake publisher, testing final failure, crash quarantine, role isolation, replay and capacity recovery.
+
+## Retention and recovery history
+
+Migration 006 adds a separate metadata-only recovery audit. Quarantine, replay, recovered-row settlement and discard are recorded transactionally with the original event ID, database login, timestamp, attempt and replay counts. It survives outbox row deletion and does not contain raw telemetry. Application roles cannot directly insert, update or delete audit entries. The operator can read the audit. The audit records database transitions, not independent proof of AWS delivery; database owners and trusted worker credentials remain privileged, so this is not a tamper-proof external audit system. Historical transitions before migration 006 are not reconstructed.
+
+Reprovision the operator role after migration 006. Review and export any required evidence before discarding an unrecoverable dead letter. Only a dead letter quarantined for at least 30 days, with no active lease, can be discarded. Set the distinct operator DSN securely and explicitly confirm a single event:
+
+```bash
+./sentinel-ingestion outbox-discard EVENT_ID --confirm
+```
+
+This irreversibly removes the queued mirror payload, records the discard, and releases its capacity in one transaction. It does not delete the primary inference event. A discarded event will not be automatically recaptured by a repeated ingestion request with the same ID. No automatic discard is scheduled. The 30-day minimum is a reference policy, not a compliance determination. Review your organization's obligations before enabling or using it.
+
+For audit metadata, an optional owner-only maintenance script at docker/roles/prune_outbox_audit.sql removes at most 1,000 rows older than 180 days per invocation. Export required history before running it, review the retention policy, and use the same database/Compose project as the deployment. No automatic scheduler or physical disk cap is installed. Recovery history is persistent but not necessarily retained forever. The script cannot delete outbox payloads or inference records. CI verifies age gating, authorization, ledger rollback, recovery audit survival and bounded audit pruning in a disposable database.
