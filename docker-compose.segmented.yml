@@ -16,6 +16,9 @@ services:
   nginx-prometheus-exporter:
     networks: !override [gateway-metrics, exporter-metrics]
   drift-engine:
+    environment:
+      DRIFT_PERSISTENCE_ENABLED: "false"
+      DRIFT_DATABASE_URL: ""
     networks: !override [drift-plane]
     ports: !reset []
   llm-guard:
