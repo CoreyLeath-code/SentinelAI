@@ -556,3 +556,5 @@ The Helm chart renders private ingestion, drift and guard workloads with immutab
 ### Warehouse disaster recovery
 
 See [PostgreSQL logical backup and recovery](docs/postgres-recovery.md) for checksum-verified archives, isolated restores, role reprovisioning and recovery acceptance. Never run a restore over an existing warehouse.
+
+For new managed warehouses, see [versioned PostgreSQL migrations](docs/postgres-migrations.md) for checksum tracking, atomic upgrades and verification. Existing untracked warehouses require explicit reconciliation.
