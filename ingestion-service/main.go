@@ -223,7 +223,7 @@ func withOptionalInstanceID(next http.Handler) http.Handler {
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("/log", withOptionalInstanceID(promhttp.InstrumentHandlerCounter(ingestHTTPRequests,
-		promhttp.InstrumentHandlerDuration(ingestHTTPDuration, ingestionAuth(http.HandlerFunc(logHandler))))))
+		promhttp.InstrumentHandlerDuration(ingestHTTPDuration, withOperationLog(ingestionAuth(http.HandlerFunc(logHandler)), operationLogger)))))
 	mux.Handle("/health", withOptionalInstanceID(http.HandlerFunc(healthHandler)))
 	mux.Handle("/ready", withOptionalInstanceID(http.HandlerFunc(readyHandler)))
 	mux.Handle("/metrics", withOptionalInstanceID(promhttp.Handler()))
