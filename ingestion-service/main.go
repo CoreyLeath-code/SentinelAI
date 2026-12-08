@@ -13,6 +13,8 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -87,7 +89,7 @@ func readyHandler(w http.ResponseWriter, _ *http.Request) {
 	if db != nil {
 		if err := db.Ping(); err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			json.NewEncoder(w).Encode(map[string]string{"status": "degraded", "error": err.Error()})
+			json.NewEncoder(w).Encode(map[string]string{"status": "degraded"})
 			return
 		}
 	}
@@ -113,7 +115,7 @@ func withOptionalInstanceID(next http.Handler) http.Handler {
 
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("/log", withOptionalInstanceID(http.HandlerFunc(logHandler)))
+	mux.Handle("/log", withOptionalInstanceID(ingestionAuth(http.HandlerFunc(logHandler))))
 	mux.Handle("/health", withOptionalInstanceID(http.HandlerFunc(healthHandler)))
 	mux.Handle("/ready", withOptionalInstanceID(http.HandlerFunc(readyHandler)))
 	mux.Handle("/metrics", withOptionalInstanceID(promhttp.Handler()))
@@ -129,10 +131,27 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 	var entry InferenceLog
-	if err := json.NewDecoder(r.Body).Decode(&entry); err != nil {
+	decoder := json.NewDecoder(r.Body)
+	err := decoder.Decode(&entry)
+	if err == nil {
+		var extra json.RawMessage
+		err = decoder.Decode(&extra)
+		if err == io.EOF {
+			err = nil
+		} else if err == nil {
+			err = errors.New("multiple JSON values")
+		}
+	}
+	if err != nil {
 		ingestTotal.WithLabelValues("error").Inc()
-		http.Error(w, err.Error(), http.StatusBadRequest)
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "request too large", http.StatusRequestEntityTooLarge)
+		} else {
+			http.Error(w, "invalid JSON request", http.StatusBadRequest)
+		}
 		return
 	}
 
@@ -230,5 +249,14 @@ func main() {
 	}
 
 	log.Printf("SentinelAI Ingestion Service running on :%s (warehouse=%s)", port, warehouseMode)
-	log.Fatal(http.ListenAndServe(":"+port, newMux()))
+	server := &http.Server{
+		Addr: ":" + port,
+		Handler: newMux(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout: 15 * time.Second,
+		WriteTimeout: 20 * time.Second,
+		IdleTimeout: 60 * time.Second,
+		MaxHeaderBytes: 16 * 1024,
+	}
+	log.Fatal(server.ListenAndServe())
 }
