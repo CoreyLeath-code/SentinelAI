@@ -60,6 +60,14 @@ curl -X POST http://localhost:8080/log \
   -d '{"model_id":"demo","latency_ms":120}'
 ```
 
+## Drift and LLM Guard security
+
+Both services default to required bearer authentication. Set independent, randomly generated 32–512 character ASCII tokens in the private .env file: `DRIFT_BEARER_TOKEN` and `GUARD_BEARER_TOKEN`. Use the corresponding Authorization header for POST /drift and POST /summarize. Missing or invalid configuration returns 503; missing, duplicate or incorrect credentials return 401 before request parsing. The explicit `DRIFT_AUTH_MODE=local` and `GUARD_AUTH_MODE=local` settings are development-only for isolated loopback use with synthetic data. Never expose local mode on an untrusted network.
+
+LLM Guard bounds request bodies to 128 KiB, log_data to 16,000 characters, and concurrent summary operations to four per process. It rejects oversized or malformed requests, disallows Ollama HTTP redirects, and uses a rule-based fallback for invalid upstream responses. Summaries are advisory, not trusted instructions; never send secrets or sensitive production logs to an unreviewed model.
+
+Health probes and metrics remain accessible inside the trusted local network (and on explicitly published loopback ports). TLS termination, authenticated dashboard access, production network isolation, model output and privacy review, and distributed rate limits are not established by these service changes. Rotate credentials independently by restarting the relevant service and updating authorized clients. See [service threat model](docs/service-threat-model.md).
+
 ## Drift input contract
 
 `POST /drift` accepts equal-length nonnegative finite numeric histograms of 1–4096 bins, with positive finite totals. The HTTP body is capped at 1 MiB; each service process allows four simultaneous native evaluations with a 10-second subprocess timeout. Invalid inputs return 422, oversized bodies return 413, unavailable/busy engines return 503, and native timeouts return 504. `/ready` checks the executable is present and executable; `/health` remains liveness. Run `python drift-engine/test_contract.py -v` after installing `drift-engine/requirements.txt` and `httpx`, with a C++17 compiler available. The versioned statistical formula is described below.
@@ -210,6 +218,7 @@ curl -X POST http://localhost:8080/log \
 
 ```bash
 curl -X POST http://localhost:7070/drift \
+  -H "Authorization: Bearer $DRIFT_BEARER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"model_id":"demo","feature_name":"latency","expected":[0.2,0.3,0.25,0.25],"actual":[0.1,0.35,0.30,0.25]}'
 ```
@@ -218,6 +227,7 @@ curl -X POST http://localhost:7070/drift \
 
 ```bash
 curl -X POST http://localhost:8000/summarize \
+  -H "Authorization: Bearer $GUARD_BEARER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"log_data":"PSI 0.35 on latency feature, model demo v1","persist":false}'
 ```
@@ -411,7 +421,7 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 | 6. Performance and quality evidence | P1 | Planned |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Next priority:** Phase 2 — complete drift and LLM guard authentication, dashboard access controls, deployment TLS, threat model and supply-chain gates. See the roadmap for verified Phase 1 evidence.
+**Next priority:** Phase 2 — verify drift and LLM Guard authentication, then secure dashboard access, deployment TLS, network isolation and supply-chain gates. See the roadmap for verified Phase 1 evidence.
 
 ---
 
