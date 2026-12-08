@@ -93,6 +93,8 @@ services:
     pids_limit: 128
     restart: unless-stopped
     environment:
+      DRIFT_PERSISTENCE_ENABLED: ${DRIFT_PERSISTENCE_ENABLED:-false}
+      DRIFT_DATABASE_URL: ${DRIFT_DATABASE_URL:-}
       DRIFT_AUTH_MODE: ${DRIFT_AUTH_MODE:-required}
       DRIFT_BEARER_TOKEN: ${DRIFT_BEARER_TOKEN:-}
       DRIFT_PSI_THRESHOLD: ${DRIFT_PSI_THRESHOLD:-0.20}
