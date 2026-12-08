@@ -524,3 +524,7 @@ Authorized database operators can acknowledge and resolve persisted drift incide
 ### Local alert notification delivery
 
 The optional Alertmanager overlay forwards grouped Prometheus firing and resolved alerts to a private bounded webhook receiver. See [local alert delivery](docs/alert-delivery.md). External paging and per-incident notifications remain separate tasks.
+
+### Durable incident notifications
+
+New incident lifecycle events enqueue transactional notification intents, delivered by a leased worker to an authenticated local durable receipt endpoint. See [incident notification reference setup](docs/incident-notifications.md).
