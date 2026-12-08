@@ -29,7 +29,7 @@ import (
 	"time"
 	"unicode"
 
-	_ "github.com/lib/pq"
+	"github.com/lib/pq"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 )
@@ -366,6 +366,12 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 				ingestTotal.WithLabelValues("outbox_full").Inc()
 			} else {
 				ingestTotal.WithLabelValues("outbox_error").Inc()
+				var pgErr *pq.Error
+				if errors.As(err, &pgErr) {
+					log.Printf("outbox capture failed (SQLSTATE=%s)", pgErr.Code)
+				} else {
+					log.Print("outbox capture failed")
+				}
 			}
 			http.Error(w, "durable mirror unavailable", http.StatusServiceUnavailable)
 			return
