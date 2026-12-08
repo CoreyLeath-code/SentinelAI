@@ -14,6 +14,7 @@ export KUBECONFIG="$work/kubeconfig"
 cleanup() {
   local rc=$?
   trap - EXIT
+  if (( rc != 0 )); then echo "Rollout drill failed (exit $rc)" >&2; fi
   if (( rc != 0 )); then
     kubectl -n "$namespace" get pods,deploy,events -o wide || true
     kubectl -n "$namespace" logs -l app.kubernetes.io/name=sentinel --all-containers --tail=40 || true
@@ -128,6 +129,40 @@ rollout() {
 }
 rollout
 
+# Read exact annotation keys from JSON rather than escaped JSONPath.
+verify_revision() {
+  local expected_token="$1" expected_ingestion="$2"
+  local component expected_count
+  for component in ingestion drift guard; do
+    expected_count=1
+    if [[ "$component" = ingestion ]]; then expected_count="$expected_ingestion"; fi
+    kubectl -n "$namespace" get deployment "staging-$component" -o json > "$work/$component.deployment.json"
+    python3 - "$work/$component.deployment.json" "$expected_token" "$expected_count" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+deployment = json.loads(Path(sys.argv[1]).read_text())
+expected_token, expected_count = sys.argv[2], int(sys.argv[3])
+spec, status = deployment["spec"], deployment["status"]
+token = spec["template"]["metadata"].get("annotations", {}).get("sentinelai.io/rollout-token")
+name = deployment["metadata"]["name"]
+actual = {
+    "token": token, "desired": spec["replicas"],
+    "updated": status.get("updatedReplicas", 0),
+    "ready": status.get("readyReplicas", 0),
+    "available": status.get("availableReplicas", 0),
+    "observed_generation": status.get("observedGeneration"),
+}
+print(name, json.dumps(actual), flush=True)
+assert token == expected_token, (name, "rollout token", token, expected_token)
+assert status.get("observedGeneration") == deployment["metadata"]["generation"], (name, "stale generation")
+assert all(actual[key] == expected_count for key in ("desired", "updated", "ready", "available")), (name, actual, expected_count)
+PY
+  done
+}
+verify_revision initial 2
+
 # Use port-forward only within the ephemeral runner, not a public ingress.
 smoke() {
   local phase="$1"
@@ -146,13 +181,11 @@ smoke() {
 smoke initial
 helm upgrade "$release" helm/sentinel -n "$namespace" -f "$work/values.yaml" --set services.ingestion.replicas=3 --set rolloutToken=upgraded --atomic --wait --timeout 5m
 rollout
-test "$(kubectl -n "$namespace" get deploy staging-ingestion -o jsonpath='{.status.readyReplicas}')" = 3
-test "$(kubectl -n "$namespace" get deploy staging-drift -o jsonpath='{.spec.template.metadata.annotations.sentinelai\\.io/rollout-token}')" = upgraded
+verify_revision upgraded 3
 smoke upgraded
 helm rollback "$release" 1 -n "$namespace" --wait --timeout 5m
 rollout
-test "$(kubectl -n "$namespace" get deploy staging-ingestion -o jsonpath='{.status.readyReplicas}')" = 2
-test "$(kubectl -n "$namespace" get deploy staging-drift -o jsonpath='{.spec.template.metadata.annotations.sentinelai\\.io/rollout-token}')" = initial
+verify_revision initial 2
 smoke rolled-back
 # Each stage must persist one unique event; retries must not duplicate writes.
 test "$(docker exec "$database" psql -X -U sentinel -d sentinel -Atc "SELECT count(*) FROM public.inference_logs WHERE event_id LIKE 'kube-ci-%'")" = 3
