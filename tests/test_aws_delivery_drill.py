@@ -28,7 +28,27 @@ def description():
     }
 
 
+def plan_json():
+    changes = []
+    for address in sorted(drill.EXPECTED_RESOURCES):
+        after = {}
+        if address == "aws_s3_bucket.sentinel_logs":
+            after = {"bucket": BUCKET, "force_destroy": True}
+        if address == "aws_kinesis_firehose_delivery_stream.sentinel_telemetry":
+            after = {"name": STREAM}
+        changes.append({"address": address, "mode": "managed",
+                        "change": {"actions": ["create"], "after": after}})
+    return json.dumps({"resource_changes": changes})
+
+
 class DeliveryDrillTests(unittest.TestCase):
+    def test_reject_unexpected_plan(self):
+        plan = json.loads(plan_json())
+        drill.verify_plan(plan, ACCOUNT, PROJECT)
+        plan["resource_changes"][0]["change"]["actions"] = ["delete", "create"]
+        with self.assertRaisesRegex(RuntimeError, "only new resources"):
+            drill.verify_plan(plan, ACCOUNT, PROJECT)
+
     def test_stream_identity_and_encryption(self):
         drill.verify_stream(description(), STREAM, BUCKET, ACCOUNT)
         for field, bad in [
@@ -57,7 +77,7 @@ class DeliveryDrillTests(unittest.TestCase):
     def test_cleanup_on_success_and_failure(self):
         for failure in [None, RuntimeError("delivery failed")]:
             with self.subTest(failure=failure), tempfile.TemporaryDirectory() as directory:
-                run = Mock(return_value="")
+                run = Mock(side_effect=["", "", plan_json(), "", "", ""])
                 smoke = Mock(side_effect=failure)
                 if failure:
                     with self.assertRaisesRegex(RuntimeError, "delivery failed"):
@@ -65,22 +85,22 @@ class DeliveryDrillTests(unittest.TestCase):
                 else:
                     drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke)
                 operations = [call.args[0][1] for call in run.call_args_list]
-                self.assertEqual(operations, ["init", "plan", "apply", "destroy", "state"])
-                self.assertIn("telemetry_bucket_force_destroy=true", run.call_args_list[3].args[0])
-                self.assertIn(f"project_name={PROJECT}", run.call_args_list[3].args[0])
+                self.assertEqual(operations, ["init", "plan", "show", "apply", "destroy", "state"])
+                self.assertIn("telemetry_bucket_force_destroy=true", run.call_args_list[4].args[0])
+                self.assertIn(f"project_name={PROJECT}", run.call_args_list[4].args[0])
 
     def test_partial_apply_failure_still_cleans(self):
         with tempfile.TemporaryDirectory() as directory:
-            run = Mock(side_effect=["", "", RuntimeError("apply failed"), "", ""])
+            run = Mock(side_effect=["", "", plan_json(), RuntimeError("apply failed"), "", ""])
             smoke = Mock()
             with self.assertRaisesRegex(RuntimeError, "apply failed"):
                 drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke)
             smoke.assert_not_called()
-            self.assertEqual(run.call_args_list[3].args[0][1], "destroy")
+            self.assertEqual(run.call_args_list[4].args[0][1], "destroy")
 
     def test_cleanup_failure_is_not_success(self):
         with tempfile.TemporaryDirectory() as directory:
-            run = Mock(side_effect=["", "", "", "", "aws_s3_bucket.sentinel_logs"])
+            run = Mock(side_effect=["", "", plan_json(), "", "", "aws_s3_bucket.sentinel_logs"])
             with self.assertRaisesRegex(RuntimeError, "resources remain"):
                 drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, Mock())
 
