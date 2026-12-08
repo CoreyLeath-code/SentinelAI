@@ -81,7 +81,78 @@ class IncidentNotificationContract(unittest.TestCase):
         self.assertIsNotNone(query(owner, "SELECT quarantined_at FROM public.incident_notification_outbox WHERE audit_id=%s", (identity,))[0])
         self.assertEqual(deliver_one(worker, "127.0.0.1", port, token), "idle")
 
+        operator = os.environ["TEST_INCIDENT_OPERATOR_URL"]
+        health = "SELECT * FROM public.incident_notification_health()"
+        recovery = "SELECT public.recover_incident_notification(%s)"
+        self.assertEqual(query(operator, health, ())[:4], (1, 1, 0, 0))
+        self.assertTrue(query(operator, health, ())[-1])
+        self.assertEqual(query(operator, recovery, (identity,))[0], "replayed")
+        self.assertEqual(query(operator, recovery, (identity,))[0], "not_quarantined")
+        self.assertEqual(deliver_one(worker, "127.0.0.1", port, token), "delivered")
+        self.assertEqual(query(operator, recovery, (identity,))[0], "already_delivered")
+        self.assertEqual(query(operator, health, ())[:4], (0, 0, 0, 0))
+        self.assertTrue(query(operator, health, ())[-1])
+
+        # Quarantine after an accepted receipt: reconcile, never resend.
+        second = query(owner, """
+            INSERT INTO public.incident_lifecycle_audit(incident_id,action,actor,severity,detection_count)
+            SELECT id,'opened','ci-reconcile','medium',1 FROM public.incidents ORDER BY id LIMIT 1
+            RETURNING id
+        """, ())[0]
+        query(owner, "UPDATE public.incident_notification_outbox SET attempts=9 WHERE audit_id=%s RETURNING audit_id", (second,))
+        lease = str(uuid.uuid4())
+        self.assertEqual(query(worker, claim, (lease,)), (second, 10))
+        self.assertEqual(post(second), 204)
+        self.assertTrue(query(worker, settle, (second, lease, False))[0])
+        self.assertEqual(query(operator, recovery, (second,))[0], "reconciled")
+        self.assertEqual(query(operator, recovery, (second,))[0], "already_delivered")
+        self.assertEqual(query(operator, health, ())[:4], (0, 0, 0, 0))
+        self.assertTrue(query(operator, health, ())[-1])
+        self.assertEqual(query(operator, "SELECT count(*) FROM public.incident_notification_recovery_audit WHERE actor='sentinel_incident_operator'", ())[0], 2)
+
+        # Transaction-local pressure fixture: force the budget boundary, then
+        # prove a rejected intent rolls back its lifecycle audit row.
+        admin = psycopg2.connect(owner)
+        try:
+            with admin.cursor() as cur:
+                cur.execute("UPDATE public.incident_notification_budget SET pending_count=10000 WHERE singleton")
+                cur.execute(health)
+                self.assertFalse(cur.fetchone()[-1])
+                cur.execute("SAVEPOINT full_queue")
+                with self.assertRaisesRegex(psycopg2.Error, "notification queue capacity exhausted"):
+                    cur.execute("""
+                        INSERT INTO public.incident_lifecycle_audit(incident_id,action,actor,severity,detection_count)
+                        SELECT id,'opened','ci-full','medium',1 FROM public.incidents ORDER BY id LIMIT 1
+                    """)
+                cur.execute("ROLLBACK TO SAVEPOINT full_queue")
+                cur.execute("SELECT count(*) FROM public.incident_lifecycle_audit WHERE actor='ci-full'")
+                self.assertEqual(cur.fetchone()[0], 0)
+        finally:
+            admin.rollback()
+            admin.close()
+        self.assertTrue(query(operator, health, ())[-1])
+
+        def metrics():
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.request("GET", "/metrics")
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                return response.read().decode()
+            finally:
+                conn.close()
+
+        self.assertIn("sentinel_incident_notification_pending 0", metrics())
+        self.assertIn("sentinel_incident_notification_ledger_consistent 1", metrics())
+        service.dsn = "postgresql://127.0.0.1:1/unavailable"
+        self.assertEqual(metrics(), "sentinel_incident_notification_snapshot_ok 0\n")
+        service.dsn = receiver
+
         for dsn, sql in [
+            (worker, "SELECT public.recover_incident_notification(1)"),
+            (receiver, "SELECT public.recover_incident_notification(1)"),
+            (operator, "UPDATE public.incident_notification_outbox SET attempts=0"),
+            (operator, "DELETE FROM public.incident_notification_recovery_audit"),
             (worker, "SELECT * FROM public.incident_lifecycle_audit"),
             (worker, "SELECT public.receive_incident_notification(1)"),
             (receiver, "SELECT * FROM public.incident_notification_outbox"),

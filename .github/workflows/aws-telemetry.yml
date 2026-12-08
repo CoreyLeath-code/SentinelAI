@@ -140,4 +140,4 @@ jobs:
       - name: Validate Prometheus config and evaluate alert firing and recovery
         run: |
           docker run --rm --network none -v "$PWD/monitoring:/etc/prometheus:ro" --entrypoint /bin/promtool prom/prometheus:v2.52.0 check config /etc/prometheus/prometheus.yml
-          docker run --rm --network none -v "$PWD/monitoring:/etc/prometheus:ro" -w /etc/prometheus --entrypoint /bin/promtool prom/prometheus:v2.52.0 test rules outbox.rules.test.yml
+          docker run --rm --network none -v "$PWD/monitoring:/etc/prometheus:ro" -w /etc/prometheus --entrypoint /bin/promtool prom/prometheus:v2.52.0 test rules outbox.rules.test.yml incident-notification.rules.test.yml

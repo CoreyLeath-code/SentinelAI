@@ -1,0 +1,52 @@
+groups:
+  - name: sentinel-incident-notifications
+    rules:
+      - alert: SentinelIncidentNotificationTargetDown
+        expr: up{job="incident-notifications"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Incident notification metrics target unavailable"
+      - alert: SentinelIncidentNotificationSnapshotUnavailable
+        expr: sentinel_incident_notification_snapshot_ok == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Incident notification database snapshot unavailable"
+      - alert: SentinelIncidentNotificationLedgerMismatch
+        expr: sentinel_incident_notification_ledger_consistent == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Incident notification capacity ledger inconsistent"
+      - alert: SentinelIncidentNotificationCapacityHigh
+        expr: max(sentinel_incident_notification_pending / sentinel_incident_notification_capacity) >= 0.8
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Incident notification queue at least 80 percent full"
+      - alert: SentinelIncidentNotificationQuarantine
+        expr: max(sentinel_incident_notification_quarantined) > 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Incident notifications require operator recovery"
+      - alert: SentinelIncidentNotificationStalled
+        expr: max(sentinel_incident_notification_oldest_pending_seconds) > 300
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Incident notification pending longer than five minutes"
+      - alert: SentinelIncidentNotificationExpiredLeases
+        expr: max(sentinel_incident_notification_expired_leases) > 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Incident notification leases remain expired"

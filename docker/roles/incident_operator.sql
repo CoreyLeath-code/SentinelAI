@@ -1,4 +1,4 @@
--- Provision as warehouse owner after migration 010, with a distinct operator password.
+-- Provision as warehouse owner after migration 012, with a distinct operator password.
 \set ON_ERROR_STOP on
 \getenv operator_password INCIDENT_OPERATOR_DB_PASSWORD
 BEGIN;
@@ -26,4 +26,8 @@ GRANT SELECT (id,type,severity,resolved,created_at,model_id,model_version,featur
     ON public.incidents TO sentinel_incident_operator;
 GRANT SELECT ON public.incident_lifecycle_audit TO sentinel_incident_operator;
 GRANT EXECUTE ON FUNCTION public.acknowledge_drift_incident(bigint),public.resolve_drift_incident(bigint,bigint) TO sentinel_incident_operator;
+GRANT SELECT (audit_id,attempts,next_attempt_at,lease_until,delivered_at,quarantined_at)
+    ON public.incident_notification_outbox TO sentinel_incident_operator;
+GRANT SELECT ON public.incident_notification_recovery_audit TO sentinel_incident_operator;
+GRANT EXECUTE ON FUNCTION public.recover_incident_notification(bigint),public.incident_notification_health() TO sentinel_incident_operator;
 COMMIT;

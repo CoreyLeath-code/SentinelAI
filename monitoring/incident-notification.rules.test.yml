@@ -1,0 +1,117 @@
+rule_files:
+  - incident-notification.rules.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="incident-notifications",instance="test:8088"}'
+        values: '0+0x6 1+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIncidentNotificationTargetDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: incident-notifications
+              instance: test:8088
+            exp_annotations:
+              summary: "Incident notification metrics target unavailable"
+      - eval_time: 9m
+        alertname: SentinelIncidentNotificationTargetDown
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_incident_notification_snapshot_ok{job="incident-notifications",instance="test:8088"}'
+        values: '0+0x6 1+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIncidentNotificationSnapshotUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: incident-notifications
+              instance: test:8088
+            exp_annotations:
+              summary: "Incident notification database snapshot unavailable"
+      - eval_time: 9m
+        alertname: SentinelIncidentNotificationSnapshotUnavailable
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_incident_notification_ledger_consistent{job="incident-notifications",instance="test:8088"}'
+        values: '0+0x6 1+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIncidentNotificationLedgerMismatch
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: incident-notifications
+              instance: test:8088
+            exp_annotations:
+              summary: "Incident notification capacity ledger inconsistent"
+      - eval_time: 9m
+        alertname: SentinelIncidentNotificationLedgerMismatch
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_incident_notification_pending{job="incident-notifications",instance="test:8088"}'
+        values: '8000+0x6 0+0x3'
+      - series: 'sentinel_incident_notification_capacity{job="incident-notifications",instance="test:8088"}'
+        values: '10000+0x9'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIncidentNotificationCapacityHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Incident notification queue at least 80 percent full"
+      - eval_time: 9m
+        alertname: SentinelIncidentNotificationCapacityHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_incident_notification_quarantined{job="incident-notifications",instance="test:8088"}'
+        values: '1+0x6 0+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIncidentNotificationQuarantine
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Incident notifications require operator recovery"
+      - eval_time: 9m
+        alertname: SentinelIncidentNotificationQuarantine
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_incident_notification_oldest_pending_seconds{job="incident-notifications",instance="test:8088"}'
+        values: '301+0x6 0+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIncidentNotificationStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Incident notification pending longer than five minutes"
+      - eval_time: 9m
+        alertname: SentinelIncidentNotificationStalled
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_incident_notification_expired_leases{job="incident-notifications",instance="test:8088"}'
+        values: '1+0x6 0+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelIncidentNotificationExpiredLeases
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Incident notification leases remain expired"
+      - eval_time: 9m
+        alertname: SentinelIncidentNotificationExpiredLeases
+        exp_alerts: []
