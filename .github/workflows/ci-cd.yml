@@ -780,3 +780,29 @@ jobs:
       - name: Clean up disposable warehouse
         if: always()
         run: docker compose down --volumes
+
+  helm-reference:
+    name: Helm private core render contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Render, lint and reject unsafe inputs
+        shell: bash
+        run: |
+          helm_cmd() {
+            docker run --rm --network none -v "$PWD/helm:/charts:ro" alpine/helm:3.17.3 "$@"
+          }
+          helm_cmd lint /charts/sentinel --strict -f /charts/ci-values.yaml
+          helm_cmd template staging /charts/sentinel -n sentinel-staging --kube-version 1.30.0 -f /charts/ci-values.yaml > rendered.yaml
+          if helm_cmd template staging /charts/sentinel >/dev/null 2>&1; then exit 1; fi
+          for override in 'services.ingestion.image=example.invalid/ingestion:latest' 'warehouse.cidr=0.0.0.0/0' 'services.guard.replicas=0'; do
+            if helm_cmd template staging /charts/sentinel -f /charts/ci-values.yaml --set "$override" >/dev/null 2>&1; then exit 1; fi
+          done
+      - name: Verify rendered objects and boundaries
+        run: |
+          python3 -m venv "$RUNNER_TEMP/helm-check"
+          "$RUNNER_TEMP/helm-check/bin/pip" install PyYAML
+          "$RUNNER_TEMP/helm-check/bin/python" tests/verify_helm_render.py rendered.yaml
