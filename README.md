@@ -30,7 +30,7 @@
 
 | Question | Evidence |
 |---|---|
-| What drift is measured? | [Formal decision rule](#formal-decision-rule) and [evidence snapshot](#evidence-snapshot) |
+| What drift is measured? | [Formal decision rule](#formal-decision-rule--contract-v2) and [evidence snapshot](#historical-v1-evidence-snapshot) |
 | How can I reproduce measurements? | [Benchmark scope](#benchmark-scope-and-reproducibility) and [`benchmarks/`](benchmarks/) |
 | How is service behavior tested? | [`tests/`](tests/) and [CI workflows](.github/workflows/) |
 | What is optional infrastructure? | [AWS telemetry mirror](#-aws-telemetry-mirror--amazon-data-firehose--s3) and [configuration](#️-configuration) |
