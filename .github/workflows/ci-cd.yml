@@ -213,3 +213,35 @@ jobs:
         run: |
           docker compose down --volumes
           rm -f nginx/dashboard-auth/htpasswd nginx/dashboard-auth/tls.key nginx/dashboard-auth/tls.crt
+
+  database-roles:
+    name: PostgreSQL least-privilege contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: ci-only-local-admin-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-admin-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_DB_PASSWORD: ci-only-ingestion-password-00000001
+      GUARD_DB_PASSWORD: ci-only-guard-password-000000000002
+      DASHBOARD_DB_PASSWORD: ci-only-dashboard-password-0000003
+      INGESTION_DATABASE_URL: postgres://sentinel_ingestion:ci-only-ingestion-password-00000001@postgres:5432/sentinel?sslmode=disable
+      GUARD_DATABASE_URL: postgres://sentinel_guard:ci-only-guard-password-000000000002@postgres:5432/sentinel?sslmode=disable
+      DASHBOARD_DATABASE_URL: postgres://sentinel_dashboard:ci-only-dashboard-password-0000003@postgres:5432/sentinel?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - name: Provision fresh warehouse and dedicated roles twice
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up -d --wait postgres
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml run --rm database-role-provisioner
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml run --rm database-role-provisioner
+      - name: Validate actual SQL permissions
+        run: |
+          bash docker/roles/test_roles.sh
+      - name: Verify ingestion starts with restricted credentials
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up --build --wait --wait-timeout 180 ingestion-service
+          docker compose exec -T ingestion-service wget -qO- http://localhost:8080/ready
+      - name: Clean up
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
