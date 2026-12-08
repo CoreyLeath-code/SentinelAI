@@ -10,6 +10,7 @@ services:
     networks: !override [db-ingestion, ingestion-plane]
     environment:
       FIREHOSE_ENABLED: "false"
+      FIREHOSE_OUTBOX_CAPTURE: "false"
   ingestion-load-balancer:
     networks: !override [api-edge, ingestion-plane, gateway-metrics]
   nginx-prometheus-exporter:
