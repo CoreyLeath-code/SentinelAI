@@ -1,4 +1,4 @@
--- Run as warehouse owner after migration 005. Use separate operator credentials.
+-- Run as warehouse owner after migration 006. Use separate operator credentials.
 \set ON_ERROR_STOP on
 \getenv operator_password OUTBOX_OPERATOR_DB_PASSWORD
 BEGIN;
@@ -25,4 +25,6 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM sentinel_outbox_operator;
 GRANT SELECT (event_id,created_at,attempts,dead_lettered_at,replay_count,last_replayed_at)
     ON public.firehose_outbox TO sentinel_outbox_operator;
 GRANT EXECUTE ON FUNCTION public.replay_firehose_event(text) TO sentinel_outbox_operator;
+GRANT EXECUTE ON FUNCTION public.discard_expired_firehose_event(text) TO sentinel_outbox_operator;
+GRANT SELECT ON public.firehose_recovery_audit TO sentinel_outbox_operator;
 COMMIT;
