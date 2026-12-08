@@ -50,10 +50,15 @@ def smoke(directory, phase):
                "latency_ms": 5, "tokens_in": 2, "tokens_out": 3, "status": "ok"}
     post(18080, "/log", payload, tokens["ingestion"], 202)
     post(18080, "/log", payload, tokens["ingestion"], 202)
-    drift = {"model_id": "kube-ci", "feature_name": "latency", "expected": [0.5, 0.5],
-             "actual": [0.65, 0.35], "persistence": {"event_id": event_id,
-             "model_version": "v1", "baseline_version": "b1", "bin_schema_version": "bins1",
-             "window_start": "2026-01-01T00:00:00Z", "window_end": "2026-01-01T01:00:00Z"}}
+    drift = {
+        "model_id": "kube-ci", "feature_name": "latency", "expected": [0.5, 0.5],
+        "actual": [0.65, 0.35],
+        "persistence": {
+            "event_id": event_id, "model_version": "v1", "baseline_version": "b1",
+            "bin_schema_version": "bins1", "window_start": "2026-01-01T00:00:00Z",
+            "window_end": "2026-01-01T01:00:00Z",
+        },
+    }
     for _ in range(2):
         result = json.loads(post(17070, "/drift", drift, tokens["drift"], 200))
         assert result["persisted_event_id"] == event_id and result["drift_detected"] is True
@@ -61,8 +66,10 @@ def smoke(directory, phase):
         "docker", "exec", "sentinel-rollout-postgres", "psql", "-X", "-U", "sentinel",
         "-d", "sentinel", "-Atc", "SELECT id FROM public.incidents WHERE model_id='kube-ci'"
     ], text=True, timeout=10).strip())
-    summary = json.loads(post(18000, "/summarize", {"incident_id": incident_id,
-        "log_data": "synthetic operational event", "persist": True}, tokens["guard"], 200))
+    summary_payload = {
+        "incident_id": incident_id, "log_data": "synthetic operational event", "persist": True,
+    }
+    summary = json.loads(post(18000, "/summarize", summary_payload, tokens["guard"], 200))
     assert summary["model_used"] == "stub" and summary["incident_id"] == incident_id
     print("Verified authenticated operation contracts:", phase)
 
