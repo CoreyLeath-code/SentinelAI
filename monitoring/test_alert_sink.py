@@ -11,6 +11,15 @@ def payload(status="firing", start="2026-01-01T00:00:00Z"):
 
 
 class ReceiverContract(unittest.TestCase):
+    def test_explicit_private_bind(self):
+        self.assertEqual(alert_sink.bind_address("127.0.0.1"), "127.0.0.1")
+        with patch.object(alert_sink.socket, "gethostbyname", return_value="172.20.0.3"):
+            self.assertEqual(alert_sink.bind_address("alert-sink"), "172.20.0.3")
+        for address in ("0.0.0.0", "8.8.8.8", "224.0.0.1", "169.254.1.1"):
+            with patch.object(alert_sink.socket, "gethostbyname", return_value=address):
+                with self.assertRaises(ValueError):
+                    alert_sink.bind_address("invalid")
+
     def test_retry_and_transition_deduplication(self):
         state = alert_sink.NotificationState(fail_first=True)
         self.assertFalse(state.accept(payload()))
