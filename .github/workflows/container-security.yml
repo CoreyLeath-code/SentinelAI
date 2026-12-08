@@ -1,6 +1,11 @@
 name: Container Runtime Security
 
 on:
+  workflow_call:
+    inputs:
+      enforce:
+        type: boolean
+        required: true
   push:
     branches: [main]
   pull_request:
@@ -63,15 +68,23 @@ jobs:
       - name: Collect vulnerability inventory and SBOM
         run: |
           docker run --rm -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
-            -v "$PWD/scan:/scan" aquasec/trivy:0.77.0 image --input /image.tar \
+            -v "$PWD/scan:/scan" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /image.tar \
             --scanners vuln --severity HIGH,CRITICAL --format json --output /scan/vulnerabilities.json --exit-code 0
           docker run --rm -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
-            -v "$PWD/scan:/scan" aquasec/trivy:0.77.0 image --input /image.tar \
+            -v "$PWD/scan:/scan" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /image.tar \
             --format cyclonedx --output /scan/sbom.cdx.json
           test -s scan/vulnerabilities.json
           test -s scan/sbom.cdx.json
+      - name: Evaluate vulnerability policy and print findings
+        run: |
+          if [ "${{ inputs.enforce }}" = true ]; then
+            python3 scripts/check_image_vulnerabilities.py scan/vulnerabilities.json --enforce
+          else
+            python3 scripts/check_image_vulnerabilities.py scan/vulnerabilities.json
+          fi
       - name: Upload scan evidence
-        uses: actions/upload-artifact@v4
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: image-security-${{ matrix.service }}-${{ github.sha }}
           path: scan/
