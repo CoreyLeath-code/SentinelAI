@@ -192,7 +192,7 @@ jobs:
           curl --fail --silent --user "operator:$DASHBOARD_TEST_PASSWORD" http://localhost:8501/_stcore/health
           test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8501/)" = 401
           test "$(curl -s -o /dev/null -w '%{http_code}' --user operator:incorrect http://localhost:8501/)" = 401
-          test "$(docker inspect --format '{{json .HostConfig.PortBindings}}' "$(docker compose ps -q streamlit-dashboard)")" = '{}'
+          test -z "$(docker port "$(docker compose ps -q streamlit-dashboard)")"
       - name: Enable TLS overlay and verify certificate and authentication
         run: |
           docker compose -f docker-compose.yml -f docker-compose.dashboard-tls.yml up -d --force-recreate --no-deps dashboard-gateway
