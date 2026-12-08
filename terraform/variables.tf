@@ -2,6 +2,11 @@ variable "project_name" {
   description = "Prefix used for SentinelAI AWS resources."
   type        = string
   default     = "sentinelai"
+
+  validation {
+    condition     = can(regex("^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$", var.project_name))
+    error_message = "project_name must contain 3–30 lowercase letters, digits or hyphens, starting and ending with a letter or digit."
+  }
 }
 
 variable "aws_region" {
@@ -22,8 +27,8 @@ variable "telemetry_retention_days" {
   default     = 30
 
   validation {
-    condition     = var.telemetry_retention_days >= 1
-    error_message = "telemetry_retention_days must be at least 1."
+    condition     = var.telemetry_retention_days >= 1 && var.telemetry_retention_days <= 365 && floor(var.telemetry_retention_days) == var.telemetry_retention_days
+    error_message = "telemetry_retention_days must be a whole number from 1 through 365."
   }
 }
 
