@@ -16,7 +16,7 @@ Apply these fixed bands only if the configured statistical contract already repo
 
 Severity reflects the maximum observed band during an open incident; later lower-severity detections do not downgrade it. These are selected reference bands, not calibrated business impact, clinical risk or measured service-level objectives. Detection thresholds still come from the native engine configuration and are persisted with each score. The latest processed event ID reflects processing order, whereas last_window_end is the greatest observed window end; late windows do not regress it. Counts represent distinct detected events, not necessarily distinct non-overlapping windows.
 
-A non-drift window does not automatically resolve an incident. Once an incident is resolved, a new distinct detection for that key creates a new incident. Replaying a previously persisted event never opens a new incident. Operator acknowledgment, authorized resolution, lifecycle audit, notification delivery and handling delayed pre-resolution events remain subsequent work. An owner may manage fixtures in CI; no new application write permission or public incident endpoint is added.
+A non-drift window does not automatically resolve an incident. Once an incident is resolved, a new distinct detection for that key creates a new incident. Replaying a previously persisted event never opens a new incident. Migration 010 adds [operator acknowledgment, authorized resolution and lifecycle auditing](incident-lifecycle.md). Notification delivery and handling delayed pre-resolution events remain subsequent work. An owner may manage fixtures in CI; no new application write permission or public incident endpoint is added.
 
 ## Deployment
 
