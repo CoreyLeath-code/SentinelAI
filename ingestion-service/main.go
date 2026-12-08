@@ -402,6 +402,18 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "outbox-discard" {
+		if len(os.Args) != 4 || os.Args[3] != "--confirm" {
+			log.Fatal("usage: sentinel-ingestion outbox-discard EVENT_ID --confirm")
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runOutboxDiscard(ctx, os.Args[2]); err != nil {
+			log.Fatal("outbox discard failed; verify age, event state and operator configuration")
+		}
+		log.Print("expired dead letter discarded; primary event preserved")
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "outbox-replay" {
 		if len(os.Args) != 3 {
 			log.Fatal("usage: sentinel-ingestion outbox-replay EVENT_ID")
