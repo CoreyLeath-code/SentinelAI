@@ -222,6 +222,7 @@ jobs:
       POSTGRES_PASSWORD: ci-only-local-admin-password
       DATABASE_URL: postgres://sentinel:ci-only-local-admin-password@postgres:5432/sentinel?sslmode=disable
       GF_ADMIN_PASSWORD: ci-only-not-used
+      FIREHOSE_OUTBOX_CAPTURE: "true"
       INGESTION_AUTH_MODE: required
       INGESTION_BEARER_TOKEN: "ci-ingestion-only-token-000000000000"
       INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
@@ -241,6 +242,20 @@ jobs:
         run: |
           docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up --build --wait --wait-timeout 180 ingestion-load-balancer
           docker compose exec -T ingestion-service wget -qO- http://localhost:8080/ready
+      - name: Verify restricted role can reserve outbox capacity and roll back
+        run: |
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          SET LOCAL ROLE sentinel_ingestion;
+          PREPARE reserve(bigint,integer,bigint) AS
+            UPDATE public.firehose_outbox_budget
+            SET pending_count=pending_count+1,pending_bytes=pending_bytes+$1::bigint
+            WHERE singleton AND pending_count<$2::integer AND pending_bytes+$1::bigint<=$3::bigint;
+          EXECUTE reserve(100,10000,268435456);
+          SELECT 1 / CASE WHEN pending_count=1 AND pending_bytes=100 THEN 1 ELSE 0 END
+            FROM public.firehose_outbox_budget WHERE singleton;
+          ROLLBACK;
+          SQL
       - name: Verify durable acceptance and warehouse outage recovery
         run: |
           send() {
@@ -248,7 +263,12 @@ jobs:
               -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -H 'Content-Type: application/json' \
               -d "$1" http://localhost:8080/log
           }
-          test "$(send '{"model_id":"before-outage","latency_ms":12}')" = 202
+          status="$(send '{"model_id":"before-outage","latency_ms":12}')"
+          if [ "$status" != 202 ]; then
+            echo "::error::Expected initial durable write status 202, received $status"
+            docker compose logs --no-color --tail=50 ingestion-service
+            exit 1
+          fi
           test "$(send '{"model_id":"invalid","latency_ms":-1}')" = 422
           docker compose stop postgres
           test "$(send '{"model_id":"during-outage"}')" = 503
@@ -312,6 +332,22 @@ jobs:
           done
           curl --max-time 5 --fail --silent http://localhost:8080/ready
           docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE event_id='ci-stable-event'" | grep -qx 1
+      - name: Verify atomic capture, persisted payload and capacity rollback
+        run: |
+          sql() {
+            docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "$1"
+          }
+          test "$(sql "SELECT count(*) FROM firehose_outbox WHERE event_id='ci-stable-event'")" = 1
+          test "$(sql "SELECT convert_from(payload,'UTF8')::jsonb->>'event_id' FROM firehose_outbox WHERE event_id='ci-stable-event'")" = ci-stable-event
+          test "$(sql "SELECT pending_count=(SELECT count(*) FROM firehose_outbox) AND pending_bytes=(SELECT coalesce(sum(octet_length(payload)),0) FROM firehose_outbox) FROM firehose_outbox_budget")" = t
+          sql "UPDATE firehose_outbox_budget SET pending_count=10000"
+          test "$(curl --max-time 12 --silent --show-error -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"capacity-test","event_id":"ci-capacity-reject"}' http://localhost:8080/log)" = 503
+          test "$(sql "SELECT count(*) FROM inference_logs WHERE event_id='ci-capacity-reject'")" = 0
+          test "$(sql "SELECT count(*) FROM firehose_outbox WHERE event_id='ci-capacity-reject'")" = 0
+          sql "UPDATE firehose_outbox_budget SET pending_count=(SELECT count(*) FROM firehose_outbox)"
+          test "$(curl --max-time 12 --silent --show-error -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -H 'Content-Type: application/json' -d '{"model_id":"capacity-test","event_id":"ci-capacity-reject"}' http://localhost:8080/log)" = 202
+          test "$(sql "SELECT count(*) FROM firehose_outbox WHERE event_id='ci-capacity-reject'")" = 1
+          test "$(sql "SELECT pending_count=(SELECT count(*) FROM firehose_outbox) AND pending_bytes=(SELECT coalesce(sum(octet_length(payload)),0) FROM firehose_outbox) FROM firehose_outbox_budget")" = t
       - name: Clean up
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
