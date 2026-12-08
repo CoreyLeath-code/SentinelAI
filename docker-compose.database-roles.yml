@@ -1,0 +1,37 @@
+# Opt-in least-privilege profile for the dedicated reference warehouse.
+services:
+  database-role-provisioner:
+    image: postgres:16-alpine
+    restart: "no"
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-sentinel}
+      PGDATABASE: ${POSTGRES_DB:-sentinel}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      INGESTION_DB_PASSWORD: ${INGESTION_DB_PASSWORD:?Set INGESTION_DB_PASSWORD}
+      GUARD_DB_PASSWORD: ${GUARD_DB_PASSWORD:?Set GUARD_DB_PASSWORD}
+      DASHBOARD_DB_PASSWORD: ${DASHBOARD_DB_PASSWORD:?Set DASHBOARD_DB_PASSWORD}
+    volumes:
+      - ./docker/roles:/provision:ro
+    entrypoint: ["/bin/sh", "/provision/provision.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+  ingestion-service:
+    environment:
+      DATABASE_URL: ${INGESTION_DATABASE_URL:?Set INGESTION_DATABASE_URL}
+    depends_on:
+      database-role-provisioner:
+        condition: service_completed_successfully
+  llm-guard:
+    environment:
+      DATABASE_URL: ${GUARD_DATABASE_URL:?Set GUARD_DATABASE_URL}
+    depends_on:
+      database-role-provisioner:
+        condition: service_completed_successfully
+  streamlit-dashboard:
+    environment:
+      DATABASE_URL: ${DASHBOARD_DATABASE_URL:?Set DASHBOARD_DATABASE_URL}
+    depends_on:
+      database-role-provisioner:
+        condition: service_completed_successfully
