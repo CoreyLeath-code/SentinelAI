@@ -46,6 +46,15 @@ var (
 		},
 		[]string{"status"},
 	)
+	ingestHTTPRequests = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "ingestion_http_requests_total",
+		Help: "Completed ingestion endpoint requests by HTTP response code.",
+	}, []string{"code"})
+	ingestHTTPDuration = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name: "ingestion_http_request_seconds",
+		Help: "Ingestion endpoint request duration including authentication.",
+		Buckets: prometheus.DefBuckets,
+	}, nil)
 	ingestLatency = prometheus.NewHistogram(prometheus.HistogramOpts{
 		Name:    "ingestion_handler_seconds",
 		Help:    "Handler latency in seconds.",
@@ -54,7 +63,7 @@ var (
 )
 
 func init() {
-	prometheus.MustRegister(ingestTotal, ingestLatency)
+	prometheus.MustRegister(ingestTotal, ingestLatency, ingestHTTPRequests, ingestHTTPDuration)
 }
 
 // ---------------------------------------------------------------------------
@@ -213,7 +222,8 @@ func withOptionalInstanceID(next http.Handler) http.Handler {
 
 func newMux() *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("/log", withOptionalInstanceID(ingestionAuth(http.HandlerFunc(logHandler))))
+	mux.Handle("/log", withOptionalInstanceID(promhttp.InstrumentHandlerCounter(ingestHTTPRequests,
+		promhttp.InstrumentHandlerDuration(ingestHTTPDuration, ingestionAuth(http.HandlerFunc(logHandler))))))
 	mux.Handle("/health", withOptionalInstanceID(http.HandlerFunc(healthHandler)))
 	mux.Handle("/ready", withOptionalInstanceID(http.HandlerFunc(readyHandler)))
 	mux.Handle("/metrics", withOptionalInstanceID(promhttp.Handler()))
@@ -511,7 +521,17 @@ func main() {
 	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	outboxMetrics := &outboxHealthCollector{database: db, enabled: outboxCapture}
-	prometheus.MustRegister(outboxMetrics)
+	prometheus.MustRegister(outboxMetrics, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "sentinel_ingestion_warehouse_ready",
+		Help: "Whether the warehouse readiness query succeeds (1) or fails (0).",
+	}, func() float64 {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if warehouseReady(ctx) {
+			return 1
+		}
+		return 0
+	}))
 	go outboxMetrics.run(signalCtx)
 	if err := serveUntilShutdown(signalCtx, server, firehoseMirror); err != nil {
 		log.Print("ingestion shutdown incomplete")
