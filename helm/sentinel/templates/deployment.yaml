@@ -27,6 +27,8 @@ spec:
       app.kubernetes.io/component: {{ $component }}
   template:
     metadata:
+      annotations:
+        sentinelai.io/rollout-token: {{ $.Values.rolloutToken | quote }}
       labels:
         app.kubernetes.io/name: sentinel
         app.kubernetes.io/instance: {{ $.Release.Name }}
