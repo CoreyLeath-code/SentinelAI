@@ -508,3 +508,7 @@ The reference Prometheus deployment monitors aggregate outbox capacity, dead let
 ### Integrated resilience drill
 
 The dedicated reference CI job exercises authenticated writes, abrupt replica loss, warehouse outage/recovery and fake Firehose batch retry using real persisted events. See [acceptance contract and limits](docs/ingestion-resilience-drill.md).
+
+### Versioned drift persistence (opt-in)
+
+The drift API can persist immutable model/version/feature baseline versions and idempotent window scores when configured with the dedicated drift database role. Stateless requests remain supported. See [versioned drift persistence](docs/versioned-drift.md). Phase 3 passed the integrated reference CI acceptance drill; this is not production certification.
