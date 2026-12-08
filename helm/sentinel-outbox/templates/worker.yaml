@@ -1,0 +1,134 @@
+{{- $image := required "image digest required" .Values.image }}
+{{- $role := required "roleArn required" .Values.roleArn }}
+{{- $db := required "databaseSecret required" .Values.databaseSecret }}
+{{- $ca := required "caSecret required" .Values.caSecret }}
+{{- $cidr := required "warehouseCidr required" .Values.warehouseCidr }}
+{{- $endpoints := .Values.awsEndpointCidrs }}
+{{- if not $endpoints }}
+{{- fail "approved STS and Firehose endpoint CIDRs required" }}
+{{- end }}
+{{- if not (regexMatch "^[^[:space:]@]+@sha256:[0-9a-f]{64}$" $image) }}
+{{- fail "immutable image digest required" }}
+{{- end }}
+{{- if not (regexMatch "^arn:aws:iam::[0-9]{12}:role/[a-zA-Z0-9+=,.@_/-]+$" $role) }}
+{{- fail "valid IAM role ARN required" }}
+{{- end }}
+{{- range concat (list $cidr) $endpoints }}
+{{- if not (regexMatch "^([0-9.]+/32|[0-9a-fA-F:]+/128)$" .) }}
+{{- fail "warehouse and AWS endpoint destinations must use host-only CIDRs" }}
+{{- end }}
+{{- end }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sentinel-outbox-worker
+  annotations:
+    eks.amazonaws.com/role-arn: {{ $role | quote }}
+    eks.amazonaws.com/sts-regional-endpoints: "true"
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sentinel-outbox-worker
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: sentinel-outbox-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: sentinel-outbox-worker
+    spec:
+      serviceAccountName: sentinel-outbox-worker
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 45
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: {{ $image | quote }}
+          command: ["/app/sentinel-ingestion"]
+          args: ["outbox-worker"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          env:
+            - name: AWS_REGION
+              value: {{ .Values.region | quote }}
+            - name: AWS_STS_REGIONAL_ENDPOINTS
+              value: regional
+            - name: AWS_EC2_METADATA_DISABLED
+              value: "true"
+            - name: FIREHOSE_DELIVERY_STREAM
+              value: {{ required "stream required" .Values.stream | quote }}
+            - name: OUTBOX_WORKER_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $db | quote }}
+                  key: database-url
+          volumeMounts:
+            - name: warehouse-ca
+              mountPath: /run/warehouse-ca
+              readOnly: true
+      volumes:
+        - name: warehouse-ca
+          secret:
+            secretName: {{ $ca | quote }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: sentinel-outbox-worker
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: sentinel-outbox-worker
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.dns.namespace | quote }}
+          podSelector:
+            matchLabels:
+              k8s-app: {{ .Values.dns.podLabel | quote }}
+      ports:
+        - protocol: TCP
+          port: 53
+        - protocol: UDP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: {{ $cidr | quote }}
+      ports:
+        - protocol: TCP
+          port: 5432
+    - to:
+        {{- range $endpoints }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443

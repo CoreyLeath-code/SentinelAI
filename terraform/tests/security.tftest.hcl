@@ -99,3 +99,64 @@ run "reject_invalid_project" {
 
   expect_failures = [var.project_name]
 }
+
+run "irsa_default_disabled" {
+  command = plan
+
+  assert {
+    condition     = length(aws_iam_role.outbox_irsa) == 0 && length(aws_iam_role_policy_attachment.outbox_irsa) == 0
+    error_message = "Default deployment must not create an EKS workload identity."
+  }
+}
+
+run "irsa_exact_subject" {
+  command = apply
+
+  variables {
+    eks_workload_identity = {
+      provider_arn = "arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+      namespace    = "sentinel-delivery"
+    }
+  }
+
+  assert {
+    condition     = one(jsondecode(aws_iam_role.outbox_irsa[0].assume_role_policy).Statement).Principal.Federated == "arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE" && one(jsondecode(aws_iam_role.outbox_irsa[0].assume_role_policy).Statement).Action == "sts:AssumeRoleWithWebIdentity"
+    error_message = "IRSA trust must identify one federated provider."
+  }
+
+  assert {
+    condition     = tomap(one(jsondecode(aws_iam_role.outbox_irsa[0].assume_role_policy).Statement).Condition.StringEquals) == tomap({ "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:aud" = "sts.amazonaws.com", "oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE:sub" = "system:serviceaccount:sentinel-delivery:sentinel-outbox-worker" })
+    error_message = "IRSA trust must match exact audience and service account, without wildcard."
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.outbox_irsa[0].policy_arn == aws_iam_policy.firehose_writer.arn
+    error_message = "IRSA must attach only the Firehose publisher policy."
+  }
+}
+
+run "reject_cross_account_provider" {
+  command = plan
+
+  variables {
+    eks_workload_identity = {
+      provider_arn = "arn:aws:iam::999999999999:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+      namespace    = "sentinel-delivery"
+    }
+  }
+
+  expect_failures = [aws_iam_role.outbox_irsa]
+}
+
+run "reject_wildcard_namespace" {
+  command = plan
+
+  variables {
+    eks_workload_identity = {
+      provider_arn = "arn:aws:iam::123456789012:oidc-provider/oidc.eks.us-east-1.amazonaws.com/id/EXAMPLE"
+      namespace    = "*"
+    }
+  }
+
+  expect_failures = [var.eks_workload_identity]
+}

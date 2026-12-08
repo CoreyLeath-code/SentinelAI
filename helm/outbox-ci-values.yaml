@@ -1,0 +1,10 @@
+# Synthetic render-only inputs; not real infrastructure.
+image: example.invalid/ingestion@sha256:1111111111111111111111111111111111111111111111111111111111111111
+roleArn: arn:aws:iam::123456789012:role/sentinelai-outbox-irsa
+databaseSecret: outbox-db
+caSecret: warehouse-ca
+warehouseCidr: 192.0.2.10/32
+awsEndpointCidrs:
+  - 192.0.2.20/32
+  - 192.0.2.21/32
+stream: sentinelai-telemetry

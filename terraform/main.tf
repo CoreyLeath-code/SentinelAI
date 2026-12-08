@@ -157,9 +157,9 @@ resource "aws_iam_role_policy" "firehose_delivery" {
         Resource = [aws_s3_bucket.sentinel_logs.arn]
       },
       {
-        Sid      = "S3ObjectDelivery"
-        Effect   = "Allow"
-        Action   = ["s3:AbortMultipartUpload", "s3:GetObject", "s3:PutObject"]
+        Sid    = "S3ObjectDelivery"
+        Effect = "Allow"
+        Action = ["s3:AbortMultipartUpload", "s3:GetObject", "s3:PutObject"]
         Resource = [
           "${aws_s3_bucket.sentinel_logs.arn}/inference/*",
           "${aws_s3_bucket.sentinel_logs.arn}/errors/*"

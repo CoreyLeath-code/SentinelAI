@@ -1,0 +1,12 @@
+# Explicitly provision the corresponding Terraform IRSA role before rendering.
+image: ""
+roleArn: ""
+databaseSecret: ""
+caSecret: ""
+warehouseCidr: ""
+awsEndpointCidrs: []
+region: us-east-1
+stream: ""
+dns:
+  namespace: kube-system
+  podLabel: kube-dns

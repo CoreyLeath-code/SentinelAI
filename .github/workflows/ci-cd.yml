@@ -804,6 +804,10 @@ jobs:
             docker run --rm --network none -v "$PWD/helm:/charts:ro" alpine/helm:3.17.3 "$@"
           }
           helm_cmd lint /charts/sentinel --strict -f /charts/ci-values.yaml
+          helm_cmd lint /charts/sentinel-outbox --strict -f /charts/outbox-ci-values.yaml
+          helm_cmd template outbox /charts/sentinel-outbox -n sentinel-delivery -f /charts/outbox-ci-values.yaml > outbox-rendered.yaml
+          if helm_cmd template outbox /charts/sentinel-outbox >/dev/null 2>&1; then exit 1; fi
+          if helm_cmd template outbox /charts/sentinel-outbox -f /charts/outbox-ci-values.yaml --set warehouseCidr=0.0.0.0/0 >/dev/null 2>&1; then exit 1; fi
           helm_cmd template staging /charts/sentinel -n sentinel-staging --kube-version 1.30.0 -f /charts/ci-values.yaml > rendered.yaml
           if helm_cmd template staging /charts/sentinel >/dev/null 2>&1; then exit 1; fi
           for override in 'services.ingestion.image=example.invalid/ingestion:latest' 'warehouse.cidr=0.0.0.0/0' 'services.guard.replicas=0'; do
@@ -814,6 +818,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/helm-check"
           "$RUNNER_TEMP/helm-check/bin/pip" install PyYAML
           "$RUNNER_TEMP/helm-check/bin/python" tests/verify_helm_render.py rendered.yaml
+          "$RUNNER_TEMP/helm-check/bin/python" tests/verify_outbox_helm.py outbox-rendered.yaml
 
   kubernetes-rollout:
     name: Disposable Kubernetes rollout and rollback contract
