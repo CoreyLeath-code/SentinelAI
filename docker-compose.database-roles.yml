@@ -19,19 +19,19 @@ services:
         condition: service_healthy
   ingestion-service:
     environment:
-      DATABASE_URL: ${INGESTION_DATABASE_URL:?Set INGESTION_DATABASE_URL}
+      DATABASE_URL: postgres://sentinel_ingestion:${INGESTION_DB_PASSWORD:?Set INGESTION_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-sentinel}?sslmode=disable
     depends_on:
       database-role-provisioner:
         condition: service_completed_successfully
   llm-guard:
     environment:
-      DATABASE_URL: ${GUARD_DATABASE_URL:?Set GUARD_DATABASE_URL}
+      DATABASE_URL: postgres://sentinel_guard:${GUARD_DB_PASSWORD:?Set GUARD_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-sentinel}?sslmode=disable
     depends_on:
       database-role-provisioner:
         condition: service_completed_successfully
   streamlit-dashboard:
     environment:
-      DATABASE_URL: ${DASHBOARD_DATABASE_URL:?Set DASHBOARD_DATABASE_URL}
+      DATABASE_URL: postgres://sentinel_dashboard:${DASHBOARD_DB_PASSWORD:?Set DASHBOARD_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-sentinel}?sslmode=disable
     depends_on:
       database-role-provisioner:
         condition: service_completed_successfully
