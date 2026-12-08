@@ -21,3 +21,5 @@ For rotation, stop affected applications, change the corresponding secret in .en
 For encrypted database transport, apply the [PostgreSQL TLS overlay](postgres-tls.md) after this overlay. The base database-role configuration still uses plaintext on the trusted development network.
 
 For migration 002 and later, the ingestion role also receives narrow SELECT access to event_id and payload_sha256 to verify retry identity; it still cannot read raw telemetry. Apply the [event identity migration](event-identity.md) before reprovisioning roles on an existing volume.
+
+Migration 003 adds narrow outbox INSERT and budget SELECT/UPDATE grants. Apply [outbox migration](firehose-outbox.md) before rerunning this provisioner on an existing database. Ingestion still cannot read outbox payloads or delete queue records.
