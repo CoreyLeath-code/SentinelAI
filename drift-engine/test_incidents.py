@@ -95,6 +95,20 @@ class DriftIncidentContract(unittest.TestCase):
                         WHERE event_id LIKE 'incident-ci-%' GROUP BY observed_severity ORDER BY observed_severity
                     """)
                     self.assertEqual(cur.fetchall(), [("critical", 1), ("high", 1), ("medium", 4)])
+                # Force incident insertion to fail: baseline and score must roll back too.
+                with owner.cursor() as cur:
+                    cur.execute("ALTER TABLE public.incidents ADD CONSTRAINT ci_forced_incident_failure CHECK (model_id IS DISTINCT FROM 'incident-ci-failure') NOT VALID")
+                try:
+                    payload = {**event("incident-ci-rollback", [0.65, 0.35]), "model_id": "incident-ci-failure"}
+                    self.assertEqual(client.post("/drift", json=payload, headers=headers).status_code, 503)
+                    with owner.cursor() as cur:
+                        cur.execute("SELECT count(*) FROM public.drift_scores WHERE event_id='incident-ci-rollback'")
+                        self.assertEqual(cur.fetchone()[0], 0)
+                        cur.execute("SELECT count(*) FROM public.drift_baseline_versions WHERE model_id='incident-ci-failure'")
+                        self.assertEqual(cur.fetchone()[0], 0)
+                finally:
+                    with owner.cursor() as cur:
+                        cur.execute("ALTER TABLE public.incidents DROP CONSTRAINT ci_forced_incident_failure")
         for statement in [
             "UPDATE public.incidents SET resolved=true",
             "DELETE FROM public.drift_incident_events",
