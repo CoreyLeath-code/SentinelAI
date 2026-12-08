@@ -10,7 +10,7 @@ Scope: reference Docker Compose services; not a production authorization or an e
 | Drift /health, /ready, /metrics | Operational metadata leakage | Local/trusted network only; deployment isolation pending |
 | Guard POST /summarize | Unauthorized inference, prompt injection, sensitive logs, resource exhaustion | Separate bearer token, bounded request and concurrency, no upstream redirects, advisory output; content redaction, upstream response bounds and privacy review pending |
 | Guard /health, /metrics | Operational metadata leakage | Local/trusted network only; deployment isolation pending |
-| Streamlit dashboard | Unauthorized database reads and displayed telemetry | Loopback binding by default; production identity/access proxy and read-only DB role pending |
+| Streamlit dashboard | Unauthorized database reads and displayed telemetry | Authenticated NGINX gateway with loopback default and opt-in TLS; no direct dashboard host port; read-only SQL session and sanitized query errors; individual identity provider and least-privilege database role pending |
 | Grafana / Prometheus | Metrics exposure, administrator access | Local binding, configured Grafana password; production access and isolation pending |
 | Warehouse / Firehose / S3 | Data disclosure, loss, tampering | Private AWS bucket design; database role separation, TLS, retention, outbox and live verification pending |
 
@@ -18,7 +18,7 @@ Scope: reference Docker Compose services; not a production authorization or an e
 
 - Use independent randomly generated service credentials, injected through environment-specific secret management; never put credentials in source, logs or telemetry. Rotate each independently by updating its service and authorized callers.
 - Never use local auth mode outside an isolated synthetic-data development environment.
-- Do not publish service/metrics/database ports on untrusted interfaces. Production requires verified TLS termination, network policies and an authenticated dashboard proxy; the Compose reference is not a hardened public ingress.
+- Do not publish service/metrics/database ports on untrusted interfaces. Dashboard HTTPS overlay is provided; production still requires verified TLS termination for the remaining APIs, network policies, operator identity lifecycle and least-privilege DB roles. The local Compose network remains a shared trust boundary.
 - Shared service tokens authenticate a service capability, not an individual identity, tenant or fine-grained RBAC. Multi-tenant authorization is not implemented.
 - Never execute actions based on LLM summaries. Prompt injection remains possible; review output and avoid sending sensitive logs to unapproved model endpoints.
 - Review dependency and container scans, credential rotation, exception handling and incident response before release.
