@@ -48,8 +48,10 @@ def records(service):
 
 def find(service, identity, event):
     for _ in range(15):
-        matching = [record for record in records(service) if record.get("request_id") == identity
-                    and record.get("event") == event]
+        matching = [
+            record for record in records(service)
+            if record.get("request_id") == identity and record.get("event") == event
+        ]
         if matching:
             assert len(matching) == 1, "duplicate structured completion"
             return matching[0]
