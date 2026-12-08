@@ -112,11 +112,12 @@ with tab1:
 with tab2:
     st.subheader("Drift Scores")
     df = query_df(
-        "SELECT model_id, feature_name, psi, ks_stat, drift_detected, computed_at "
+        "SELECT model_id, model_version, feature_name, baseline_version, window_start, window_end, "
+        "psi, ks_stat, drift_detected, computed_at "
         "FROM drift_scores ORDER BY computed_at DESC LIMIT 200"
     )
     if df.empty:
-        st.info("No stored drift scores yet. The drift API computes scores; persistence is a separate roadmap item.")
+        st.info("No stored drift scores yet. Configure opt-in versioned persistence and submit a windowed drift request.")
         st.code(
             'curl -X POST http://localhost:7070/drift \\\n'
             '  -H "Content-Type: application/json" \\\n'
@@ -132,7 +133,8 @@ with tab2:
 with tab3:
     st.subheader("Incidents")
     df = query_df(
-        "SELECT i.id, i.type, i.severity, i.resolved, i.created_at, s.summary "
+        "SELECT i.id, i.type, i.severity, i.resolved, i.created_at, i.model_id, i.model_version, "
+        "i.feature_name, i.baseline_version, i.detection_count, i.last_window_end, i.last_detected_at, s.summary "
         "FROM incidents i "
         "LEFT JOIN incident_summaries s ON s.incident_id = i.id "
         "ORDER BY i.created_at DESC LIMIT 100"
