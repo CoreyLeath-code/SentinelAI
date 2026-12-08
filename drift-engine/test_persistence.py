@@ -28,6 +28,7 @@ class DriftPersistenceContract(unittest.TestCase):
                 "window_end": "2026-01-01T01:00:00Z",
             },
         }
+
         def changed(**meta):
             return {**req, "persistence": {**req["persistence"], **meta}}
         with tempfile.TemporaryDirectory() as directory:
