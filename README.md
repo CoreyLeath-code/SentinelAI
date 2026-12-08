@@ -548,3 +548,7 @@ The provisioned **SentinelAI — Reliability & Operations** dashboard visualizes
 ### Operational incident recovery drill
 
 CI exercises native HTTP drift detection, durable lifecycle notifications, restricted operator review and recovery from a real disposable PostgreSQL outage. See [operational incident drill](docs/operational-incident-drill.md).
+
+### Private Kubernetes staging reference
+
+The Helm chart renders private ingestion, drift and guard workloads with immutable image references, restricted pod security and explicit database network access. See [Kubernetes staging guide](docs/kubernetes-staging.md) before deploying. Historical standalone manifests are not the supported staging path.
