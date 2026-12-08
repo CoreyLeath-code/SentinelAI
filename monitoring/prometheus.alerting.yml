@@ -4,6 +4,7 @@ global:
 
 rule_files:
   - /etc/prometheus/outbox.rules.yml
+  - /etc/prometheus/incident-notification.rules.yml
 
 alerting:
   alertmanagers:
