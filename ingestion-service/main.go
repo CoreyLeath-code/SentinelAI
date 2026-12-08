@@ -1,8 +1,8 @@
 // ingestion-service/main.go — SentinelAI inference-log ingestion endpoint.
 //
 // Environment variables:
-//   DATABASE_URL              — Postgres DSN (required when WAREHOUSE_MODE=postgres)
-//   WAREHOUSE_MODE            — "postgres" (default) | "snowflake"
+//   DATABASE_URL              — Postgres DSN (required)
+//   WAREHOUSE_MODE            — "postgres" (default); other modes unsupported for writes
 //   FIREHOSE_ENABLED          — mirror accepted telemetry to Amazon Data Firehose when true
 //   FIREHOSE_DELIVERY_STREAM  — Firehose stream name (required when enabled)
 //   FIREHOSE_QUEUE_SIZE       — bounded in-memory mirror queue size (default 1000)
@@ -11,6 +11,7 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,8 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
+	"unicode"
 	"time"
 
 	_ "github.com/lib/pq"
@@ -63,6 +66,32 @@ type InferenceLog struct {
 	Timestamp    time.Time              `json:"timestamp,omitempty"`
 }
 
+// Validate storage-compatible fields before attempting warehouse writes.
+func (entry InferenceLog) valid() bool {
+	if strings.TrimSpace(entry.ModelID) == "" || len(entry.ModelID) > 128 || len(entry.ModelVersion) > 128 || len(entry.Status) > 64 {
+		return false
+	}
+	for _, value := range []string{entry.ModelID, entry.ModelVersion, entry.Status} {
+		if strings.ContainsFunc(value, unicode.IsControl) {
+			return false
+		}
+	}
+	for _, value := range []int{entry.LatencyMs, entry.TokensIn, entry.TokensOut} {
+		if value < 0 || int64(value) > 2147483647 {
+			return false
+		}
+	}
+	return true
+}
+
+func configuredWarehouse() string {
+	mode := os.Getenv("WAREHOUSE_MODE")
+	if mode == "" {
+		return "postgres"
+	}
+	return mode
+}
+
 // ---------------------------------------------------------------------------
 // Globals
 // ---------------------------------------------------------------------------
@@ -84,14 +113,14 @@ func healthHandler(w http.ResponseWriter, _ *http.Request) {
 // readyHandler reports whether this replica can accept durable ingestion writes.
 // Firehose is an optional fail-open telemetry mirror, so its health is exposed by
 // metrics/logs rather than making the primary ingestion readiness depend on AWS.
-func readyHandler(w http.ResponseWriter, _ *http.Request) {
+func readyHandler(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if db != nil {
-		if err := db.Ping(); err != nil {
-			w.WriteHeader(http.StatusServiceUnavailable)
-			json.NewEncoder(w).Encode(map[string]string{"status": "degraded"})
-			return
-		}
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	if configuredWarehouse() != "postgres" || db == nil || db.PingContext(ctx) != nil {
+		w.WriteHeader(http.StatusServiceUnavailable)
+		json.NewEncoder(w).Encode(map[string]string{"status": "degraded"})
+		return
 	}
 	json.NewEncoder(w).Encode(map[string]string{"status": "ok", "service": "ingestion-service"})
 }
@@ -134,6 +163,7 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1024*1024)
 	var entry InferenceLog
 	decoder := json.NewDecoder(r.Body)
+	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&entry)
 	if err == nil {
 		var extra json.RawMessage
@@ -155,6 +185,12 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !entry.valid() {
+		ingestTotal.WithLabelValues("invalid").Inc()
+		http.Error(w, "invalid telemetry fields", http.StatusUnprocessableEntity)
+		return
+	}
+
 	if entry.Status == "" {
 		entry.Status = "ok"
 	}
@@ -162,31 +198,32 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 		entry.Timestamp = time.Now().UTC()
 	}
 
-	warehouseMode := os.Getenv("WAREHOUSE_MODE")
-	if warehouseMode == "" {
-		warehouseMode = "postgres"
+	if configuredWarehouse() != "postgres" || db == nil {
+		ingestTotal.WithLabelValues("db_unavailable").Inc()
+		http.Error(w, "warehouse unavailable", http.StatusServiceUnavailable)
+		return
 	}
-
-	if warehouseMode == "postgres" && db != nil {
-		featuresJSON, _ := json.Marshal(entry.Features)
-		_, err := db.Exec(`
-			INSERT INTO inference_logs
-			  (model_id, model_version, latency_ms, tokens_in, tokens_out, status, features, created_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			entry.ModelID, entry.ModelVersion, entry.LatencyMs,
-			entry.TokensIn, entry.TokensOut, entry.Status,
-			string(featuresJSON), entry.Timestamp,
-		)
-		if err != nil {
-			log.Printf("db insert error: %v", err)
-			ingestTotal.WithLabelValues("db_error").Inc()
-			http.Error(w, "database error", http.StatusInternalServerError)
-			return
-		}
-	} else {
-		// Snowflake or no DB — just log for now.
-		log.Printf("[%s] model=%s latency=%dms status=%s",
-			warehouseMode, entry.ModelID, entry.LatencyMs, entry.Status)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	featuresJSON, err := json.Marshal(entry.Features)
+	if err != nil {
+		ingestTotal.WithLabelValues("invalid").Inc()
+		http.Error(w, "invalid telemetry fields", http.StatusUnprocessableEntity)
+		return
+	}
+	_, err = db.ExecContext(ctx, `
+		INSERT INTO inference_logs
+		  (model_id, model_version, latency_ms, tokens_in, tokens_out, status, features, created_at)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+		entry.ModelID, entry.ModelVersion, entry.LatencyMs,
+		entry.TokensIn, entry.TokensOut, entry.Status,
+		string(featuresJSON), entry.Timestamp,
+	)
+	if err != nil {
+		log.Print("warehouse insert failed")
+		ingestTotal.WithLabelValues("db_error").Inc()
+		http.Error(w, "warehouse unavailable", http.StatusServiceUnavailable)
+		return
 	}
 
 	// The AWS path is intentionally a non-blocking mirror. Queue pressure or a
@@ -207,32 +244,41 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 func main() {
-	warehouseMode := os.Getenv("WAREHOUSE_MODE")
-	if warehouseMode == "" {
-		warehouseMode = "postgres"
+	warehouseMode := configuredWarehouse()
+	if warehouseMode != "postgres" {
+		log.Fatal("unsupported warehouse mode; PostgreSQL is required for durable ingestion")
 	}
-
-	if warehouseMode == "postgres" {
-		dsn := os.Getenv("DATABASE_URL")
-		if dsn == "" {
-			dsn = "postgres://sentinel:sentinel@postgres:5432/sentinel?sslmode=disable"
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		log.Fatal("DATABASE_URL is required")
+	}
+	var openErr error
+	db, openErr = sql.Open("postgres", dsn)
+	if openErr != nil {
+		log.Fatal("invalid warehouse configuration")
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(16)
+	db.SetMaxIdleConns(4)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	db.SetConnMaxIdleTime(5 * time.Minute)
+	var pingErr error
+	for i := 0; i < 10; i++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		pingErr = db.PingContext(ctx)
+		cancel()
+		if pingErr == nil {
+			break
 		}
-		var err error
-		for i := 0; i < 10; i++ {
-			db, err = sql.Open("postgres", dsn)
-			if err == nil {
-				if err = db.Ping(); err == nil {
-					break
-				}
-			}
-			log.Printf("waiting for postgres (%d/10): %v", i+1, err)
+		log.Printf("waiting for postgres (%d/10)", i+1)
+		if i < 9 {
 			time.Sleep(3 * time.Second)
 		}
-		if err != nil {
-			log.Fatalf("could not connect to postgres: %v", err)
-		}
-		log.Println("connected to postgres")
 	}
+	if pingErr != nil {
+		log.Fatal("could not connect to postgres")
+	}
+	log.Println("connected to postgres")
 
 	var err error
 	firehoseMirror, err = newFirehoseDispatcher()

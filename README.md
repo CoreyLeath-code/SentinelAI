@@ -476,3 +476,7 @@ Apply the [network segmentation overlay](docs/network-segmentation.md) after the
 ### LLM Guard privacy
 
 The Guard sends only allowlisted coarse incident signals to Ollama instead of raw telemetry. See [Guard privacy and advisory summaries](docs/guard-privacy.md) for bounded response behavior, output filtering and limitations.
+
+### Ingestion durability contract
+
+See [ingestion durability](docs/ingestion-durability.md): POST /log acknowledges only successful PostgreSQL inserts, rejects invalid telemetry, and returns 503 when storage is unavailable. Snowflake ingestion is unsupported pending a real persistent integration.

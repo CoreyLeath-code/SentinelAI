@@ -222,6 +222,8 @@ jobs:
       POSTGRES_PASSWORD: ci-only-local-admin-password
       DATABASE_URL: postgres://sentinel:ci-only-local-admin-password@postgres:5432/sentinel?sslmode=disable
       GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_AUTH_MODE: required
+      INGESTION_BEARER_TOKEN: "ci-ingestion-only-token-000000000000"
       INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
       GUARD_DB_PASSWORD: "b2222222222222222222222222222222"
       DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
@@ -237,8 +239,28 @@ jobs:
           bash docker/roles/test_roles.sh
       - name: Verify ingestion starts with restricted credentials
         run: |
-          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up --build --wait --wait-timeout 180 ingestion-service
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up --build --wait --wait-timeout 180 ingestion-load-balancer
           docker compose exec -T ingestion-service wget -qO- http://localhost:8080/ready
+      - name: Verify durable acceptance and warehouse outage recovery
+        run: |
+          send() {
+            curl --max-time 12 --silent --show-error -o /dev/null -w '%{http_code}' \
+              -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -H 'Content-Type: application/json' \
+              -d "$1" http://localhost:8080/log
+          }
+          test "$(send '{"model_id":"before-outage","latency_ms":12}')" = 202
+          test "$(send '{"model_id":"invalid","latency_ms":-1}')" = 422
+          docker compose stop postgres
+          test "$(send '{"model_id":"during-outage"}')" = 503
+          docker compose start postgres
+          for attempt in $(seq 1 40); do
+            if curl --max-time 5 --fail --silent http://localhost:8080/ready > /dev/null; then break; fi
+            sleep 2
+          done
+          curl --max-time 5 --fail --silent http://localhost:8080/ready
+          test "$(send '{"model_id":"after-outage","latency_ms":13}')" = 202
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE model_id IN ('before-outage','after-outage')" | grep -qx 2
+          docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE model_id IN ('invalid','during-outage')" | grep -qx 0
       - name: Clean up
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
