@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/firehose"
@@ -116,10 +117,12 @@ func deliverBatch(ctx context.Context,database *sql.DB,publisher batchPublisher)
 	cancel()
 	if publishErr!=nil || len(success)!=len(items) {
 		success=make([]bool,len(items))
+		log.Print("outbox batch response unavailable or inconsistent; retrying all members")
 	}
 	finishCtx,finishCancel:=context.WithTimeout(context.Background(),10*time.Second)
 	defer finishCancel()
 	var result error
+	acknowledged,rescheduled:=0,0
 	for i,item:=range items {
 		if finishCtx.Err()!=nil {
 			return true,errors.Join(result,finishCtx.Err())
@@ -129,7 +132,14 @@ func deliverBatch(ctx context.Context,database *sql.DB,publisher batchPublisher)
 		} else {
 			err=retryOutbox(finishCtx,database,item)
 		}
-		if err!=nil {result=errors.Join(result,err)}
+		if err!=nil {
+			result=errors.Join(result,err)
+		} else if success[i] {
+			acknowledged++
+		} else {
+			rescheduled++
+		}
 	}
+	log.Printf("outbox batch settlement: claimed=%d acknowledged=%d rescheduled=%d",len(items),acknowledged,rescheduled)
 	return true,result
 }
