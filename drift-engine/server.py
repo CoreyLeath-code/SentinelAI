@@ -150,6 +150,7 @@ class OperationMetrics:
             print(json.dumps({
                 "event": "operation_completed", "service": "drift-engine", "operation": "drift",
                 "request_id": request_id, "status": code, "duration_ms": round(elapsed * 1000, 3),
+                "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "completed": completed,
             }), flush=True)
 
