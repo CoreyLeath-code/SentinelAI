@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+sql() {
+    local role="$1" password="$2" statement="$3"
+    docker compose exec -T -e "PGPASSWORD=$password" postgres \
+        psql -X -h 127.0.0.1 -U "$role" -d sentinel -v ON_ERROR_STOP=1 -v VERBOSITY=verbose -Atc "$statement"
+}
+deny() {
+    local output
+    if output="$(sql "$@" 2>&1)"; then
+        echo "Unexpectedly permitted SQL for $1" >&2
+        exit 1
+    fi
+    if ! grep -q '42501' <<< "$output"; then
+        echo "Expected insufficient privilege SQLSTATE for $1" >&2
+        printf '%s\n' "$output" >&2
+        exit 1
+    fi
+}
+sql sentinel_ingestion "$INGESTION_DB_PASSWORD" "INSERT INTO inference_logs (model_id, status) VALUES ('role-test','ok')"
+sql sentinel_guard "$GUARD_DB_PASSWORD" "INSERT INTO incident_summaries (summary,model_used) VALUES ('role-test','stub')"
+test "$(sql sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SELECT model_id FROM inference_logs WHERE model_id='role-test'")" = role-test
+test "$(sql sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SELECT summary FROM incident_summaries WHERE summary='role-test'")" = role-test
+sql sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SELECT i.id, i.type, i.severity, i.resolved, i.created_at, s.summary FROM incidents i LEFT JOIN incident_summaries s ON s.incident_id=i.id"
+sql sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SELECT model_id, feature_name, psi, ks_stat, drift_detected, computed_at FROM drift_scores"
+deny sentinel_ingestion "$INGESTION_DB_PASSWORD" "SELECT model_id FROM inference_logs"
+deny sentinel_ingestion "$INGESTION_DB_PASSWORD" "INSERT INTO incident_summaries (summary) VALUES ('denied')"
+deny sentinel_guard "$GUARD_DB_PASSWORD" "INSERT INTO inference_logs (model_id) VALUES ('denied')"
+deny sentinel_guard "$GUARD_DB_PASSWORD" "SELECT summary FROM incident_summaries"
+deny sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SET TRANSACTION READ WRITE; INSERT INTO inference_logs (model_id) VALUES ('denied')"
+deny sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SELECT features FROM inference_logs"
+deny sentinel_dashboard "$DASHBOARD_DB_PASSWORD" "SELECT details FROM incidents"
+deny sentinel_ingestion "$INGESTION_DB_PASSWORD" "CREATE TABLE public.denied (id int)"
+deny sentinel_guard "$GUARD_DB_PASSWORD" "CREATE ROLE denied"
+echo "Warehouse role contract passed"
