@@ -11,8 +11,12 @@ Endpoints:
 """
 import hashlib
 import hmac
+import json
 import logging
 import os
+import re
+import time
+from urllib.parse import urlsplit
 from typing import Optional
 from threading import BoundedSemaphore
 
@@ -29,6 +33,9 @@ logger = logging.getLogger(__name__)
 
 app = FastAPI(title="SentinelAI LLM Guard", version="1.1.0")
 MAX_BODY_BYTES = 128 * 1024
+MAX_UPSTREAM_BYTES = 64 * 1024
+MAX_UPSTREAM_SECONDS = 30
+MAX_SUMMARY_CHARS = 4000
 SUMMARY_SLOTS = BoundedSemaphore(4)
 
 
@@ -131,28 +138,87 @@ def _get_db():
     if WAREHOUSE_MODE != "postgres" or not DATABASE_URL:
         return None
     try:
-        return psycopg2.connect(DATABASE_URL, connect_timeout=5)
+        return psycopg2.connect(DATABASE_URL, connect_timeout=5, options="-c statement_timeout=5000 -c lock_timeout=3000")
     except Exception:
         return None
 
 
-def _ollama_summarize(log_data: str) -> Optional[str]:
-    """Call Ollama; return None if unavailable."""
-    prompt = (
-        "Analyze the following AI inference logs and provide a concise root-cause summary "
-        "in 2-3 sentences:\n\n" + log_data
-    )
+# Only fixed labels leave the service. Never interpolate free-form telemetry,
+# user instructions, incident identifiers, or credentials into a model prompt.
+SIGNALS = {
+    "distribution_shift": ("drift", "psi", "distribution shift"),
+    "latency": ("latency", "timeout", "slow"),
+    "errors": ("error", "exception", "failed"),
+    "resource_pressure": ("memory", "cpu", "gpu", "resource"),
+    "availability": ("unavailable", "outage", "connection refused"),
+}
+SENSITIVE_OUTPUT = re.compile(
+    r"(?i)\\b(?:bearer\\s+[^\\s,;]+|(?:password|passwd|secret|api[_ -]?key|token)"
+    r"\\s*[:=]\\s*[^\\s,;]+|[a-z0-9._%+-]+@[a-z0-9.-]+\\.[a-z]{2,})"
+)
+
+
+def _signal_labels(log_data: str) -> list[str]:
+    normalized = log_data.casefold()
+    return [label for label, terms in SIGNALS.items() if any(term in normalized for term in terms)]
+
+
+def _ollama_origin() -> Optional[str]:
+    """Allow only an operator-configured HTTP(S) origin, never a request URL."""
     try:
-        resp = requests.post(
-            f"{OLLAMA_HOST}/api/generate",
-            json={"model": LLM_MODEL, "prompt": prompt, "stream": False},
-            timeout=(5, 30),
+        url = urlsplit(OLLAMA_HOST)
+        if url.scheme not in {"http", "https"} or not url.hostname:
+            return None
+        if url.username or url.password or url.path not in {"", "/"} or url.query or url.fragment:
+            return None
+        _ = url.port
+        return f"{url.scheme}://{url.netloc}"
+    except ValueError:
+        return None
+
+
+def _ollama_summarize(log_data: str) -> Optional[str]:
+    """Send only allowlisted signals and bound the upstream response."""
+    origin = _ollama_origin()
+    if not origin:
+        return None
+    labels = _signal_labels(log_data)
+    prompt = (
+        "Provide an advisory incident summary in 2-3 sentences. "
+        "These coarse signals are not confirmed root causes. "
+        "Recommend manual verification; do not invent details. Signals: "
+        + json.dumps(labels)
+    )
+    deadline = time.monotonic() + MAX_UPSTREAM_SECONDS
+    try:
+        with requests.post(
+            f"{origin}/api/generate",
+            json={"model": LLM_MODEL, "prompt": prompt, "stream": False,
+                  "options": {"num_predict": 256}},
+            timeout=(5, 5),
             allow_redirects=False,
-        )
-        if resp.status_code == 200:
-            data = resp.json()
+            stream=True,
+            headers={"Accept-Encoding": "identity"},
+        ) as resp:
+            if resp.status_code != 200:
+                return None
+            if resp.headers.get("Content-Encoding", "identity").lower() != "identity":
+                return None
+            length = resp.headers.get("Content-Length")
+            if length is not None and not 0 <= int(length) <= MAX_UPSTREAM_BYTES:
+                return None
+            body = bytearray()
+            for chunk in resp.iter_content(chunk_size=1024):
+                if time.monotonic() >= deadline or len(body) + len(chunk) > MAX_UPSTREAM_BYTES:
+                    return None
+                body.extend(chunk)
+            if time.monotonic() >= deadline:
+                return None
+            data = json.loads(body)
             result = data.get("response") if isinstance(data, dict) else None
-            return result[:16000] if isinstance(result, str) else None
+            if not isinstance(result, str) or not result.strip():
+                return None
+            return SENSITIVE_OUTPUT.sub("[REDACTED]", result[:MAX_SUMMARY_CHARS])
     except (requests.RequestException, ValueError):
         pass
     return None
@@ -229,9 +295,7 @@ def _summarize(req: SummarizeRequest):
                     )
                 conn.commit()
             except Exception:
-                logger.exception(
-                    "Failed to persist summary for incident_id=%s", req.incident_id
-                )
+                logger.warning("Failed to persist advisory summary")
                 conn.rollback()
             finally:
                 conn.close()
