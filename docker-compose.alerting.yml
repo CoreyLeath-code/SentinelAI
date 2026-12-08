@@ -36,6 +36,7 @@ services:
     environment:
       PYTHONDONTWRITEBYTECODE: "1"
       PYTHONUNBUFFERED: "1"
+      ALERT_SINK_BIND_HOST: alert-sink
     command: ["python", "/app/alert_sink.py"]
     volumes:
       - ./monitoring/alert_sink.py:/app/alert_sink.py:ro
