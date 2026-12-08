@@ -110,10 +110,12 @@ def main(directory, namespace, db_ip):
         if component == "ingestion":
             kubectl(namespace, "exec", pod, "--", "nslookup", "kubernetes.default.svc.cluster.local")
             # BusyBox wget reaches the controlled HTTP listener only if egress leaks.
-            command = ["kubectl", "-n", namespace, "exec", pod, "--", "wget",
-                       "-T", "3", "-qO-", "http://" + listener + ":18081/"]
-            result = subprocess.run(command, capture_output=True, text=True, timeout=15)
-            assert result.returncode == 1, (pod, result.returncode, "unrelated egress unexpectedly reachable")
+            actual = kubectl(
+                namespace, "exec", pod, "--", "sh", "-c",
+                'if wget -T 3 -qO /dev/null "$1"; then echo connected; else echo blocked; fi',
+                "probe", "http://" + listener + ":18081/",
+            )
+            assert actual == "blocked", (pod, actual, "unrelated egress unexpectedly reachable")
             kubectl(namespace, "exec", pod, "--", "wget", "-qO-", "http://127.0.0.1:8080/ready")
         else:
             kubectl(namespace, "exec", pod, "--", "python", "-c",
