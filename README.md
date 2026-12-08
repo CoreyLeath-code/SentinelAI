@@ -520,3 +520,7 @@ Persisted detected drift creates or updates an unresolved incident for the model
 ### Incident lifecycle
 
 Authorized database operators can acknowledge and resolve persisted drift incidents with stale-review protection and transactional lifecycle auditing. See [incident lifecycle runbook](docs/incident-lifecycle.md).
+
+### Local alert notification delivery
+
+The optional Alertmanager overlay forwards grouped Prometheus firing and resolved alerts to a private bounded webhook receiver. See [local alert delivery](docs/alert-delivery.md). External paging and per-incident notifications remain separate tasks.
