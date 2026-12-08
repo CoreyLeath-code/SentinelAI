@@ -71,6 +71,8 @@ services:
     build: ./drift-engine
     restart: unless-stopped
     environment:
+      DRIFT_PSI_THRESHOLD: ${DRIFT_PSI_THRESHOLD:-0.20}
+      DRIFT_KS_THRESHOLD: ${DRIFT_KS_THRESHOLD:-0.10}
       WAREHOUSE_MODE: ${WAREHOUSE_MODE:-postgres}
       DATABASE_URL:   ${DATABASE_URL:?Set DATABASE_URL in .env}
     ports:
