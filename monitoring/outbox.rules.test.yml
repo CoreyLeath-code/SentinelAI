@@ -1,0 +1,142 @@
+rule_files:
+  - outbox.rules.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_capture_enabled{job="ingestion-service",instance="test:8080"}'
+        values: '1+0x6 1+0x3'
+      - series: 'sentinel_outbox_snapshot_ok{job="ingestion-service",instance="test:8080"}'
+        values: '0+0x6 1+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxSnapshotUnavailable
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: ingestion-service
+              instance: test:8080
+            exp_annotations:
+              summary: "Outbox health snapshot unavailable"
+      - eval_time: 9m
+        alertname: SentinelOutboxSnapshotUnavailable
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_ledger_consistent{job="ingestion-service",instance="test:8080"}'
+        values: '0+0x6 1+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxLedgerMismatch
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: ingestion-service
+              instance: test:8080
+            exp_annotations:
+              summary: "Outbox capacity ledger differs from stored records"
+      - eval_time: 9m
+        alertname: SentinelOutboxLedgerMismatch
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_queued_records{job="ingestion-service",instance="test:8080"}'
+        values: '8000+0x6 0+0x3'
+      - series: 'sentinel_outbox_record_capacity{job="ingestion-service",instance="test:8080"}'
+        values: '10000+0x6 10000+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxCapacityHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Outbox logical capacity exceeds 80 percent"
+      - eval_time: 9m
+        alertname: SentinelOutboxCapacityHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_queued_bytes{job="ingestion-service",instance="test:8080"}'
+        values: '230000000+0x6 0+0x3'
+      - series: 'sentinel_outbox_byte_capacity{job="ingestion-service",instance="test:8080"}'
+        values: '268435456+0x6 268435456+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxCapacityHigh
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Outbox logical capacity exceeds 80 percent"
+      - eval_time: 9m
+        alertname: SentinelOutboxCapacityHigh
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_dead_letters{job="ingestion-service",instance="test:8080"}'
+        values: '1+0x6 0+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxDeadLetters
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Dead-letter telemetry requires operator review"
+      - eval_time: 9m
+        alertname: SentinelOutboxDeadLetters
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_oldest_active_seconds{job="ingestion-service",instance="test:8080"}'
+        values: '301+0x6 0+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxDeliveryStalled
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "Active telemetry remains undelivered for over five minutes"
+      - eval_time: 9m
+        alertname: SentinelOutboxDeliveryStalled
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_retrying_records{job="ingestion-service",instance="test:8080"}'
+        values: '1+0x6 0+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxRetriesPending
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Delivery retries remain pending"
+      - eval_time: 9m
+        alertname: SentinelOutboxRetriesPending
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_expired_leases{job="ingestion-service",instance="test:8080"}'
+        values: '1+0x6 0+0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxExpiredLeases
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "Expired delivery leases persist"
+      - eval_time: 9m
+        alertname: SentinelOutboxExpiredLeases
+        exp_alerts: []
+  - interval: 1m
+    input_series:
+      - series: 'sentinel_outbox_capture_enabled{job="ingestion-service",instance="test:8080"}'
+        values: '0+0x6'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: SentinelOutboxSnapshotUnavailable
+        exp_alerts: []
