@@ -201,6 +201,7 @@ Once running, open:
 
 ```bash
 curl -X POST http://localhost:8080/log \
+  -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"model_id":"demo","model_version":"v1","latency_ms":120,"tokens_in":32,"tokens_out":64,"status":"ok"}'
 ```
