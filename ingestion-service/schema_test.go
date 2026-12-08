@@ -42,6 +42,7 @@ func TestIngestionSchemaContract(t *testing.T) {
 		{`{"model_id":"demo","latency_ms":-1}`, http.StatusUnprocessableEntity},
 		{`{"model_id":"demo","tokens_in":2147483648}`, http.StatusUnprocessableEntity},
 		{`{"model_id":"demo","tokens_out":-1}`, http.StatusUnprocessableEntity},
+		{`{"model_id":"demo","event_id":"bad id"}`, http.StatusUnprocessableEntity},
 		{`{"model_id":"demo","status":"bad\nvalue"}`, http.StatusUnprocessableEntity},
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/log", strings.NewReader(tc.body))

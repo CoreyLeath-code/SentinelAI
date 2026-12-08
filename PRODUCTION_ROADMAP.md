@@ -41,6 +41,8 @@ Phase 3 implementation may proceed in parallel with unresolved Phase 2 release b
 - [ ] Add optional durable outbox/spool for Firehose replay, bounded retention and deduplication; use batch delivery with partial failure handling. Preserve primary-ingestion availability and explicitly document at-least-once semantics and failure windows.
 - [ ] Test duplicate requests, replica loss, restarts, queue pressure, DB outage/recovery, AWS throttling and partial failures.
 
+**Verified progress:** [PR #106](https://github.com/CoreyLeath-code/SentinelAI/pull/106) adds fail-closed PostgreSQL writes, request validation, bounded database pools/timeouts and passing [warehouse outage/recovery CI](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48132549572). Phase 3 remains open.
+
 **Exit:** committed primary events survive tested restart/recovery; retry duplicates are handled; replay behavior is evidenced; Go race tests and full-stack smoke tests pass.
 
 ## Phase 4 — P1: Operational monitoring and incident management
