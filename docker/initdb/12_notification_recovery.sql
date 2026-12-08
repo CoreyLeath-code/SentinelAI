@@ -10,6 +10,8 @@ CREATE TABLE IF NOT EXISTS public.incident_notification_budget (
 INSERT INTO public.incident_notification_budget(singleton,pending_count)
 SELECT true,count(*) FROM public.incident_notification_outbox WHERE delivered_at IS NULL
 ON CONFLICT(singleton) DO NOTHING;
+CREATE INDEX IF NOT EXISTS incident_notification_pending_idx
+    ON public.incident_notification_outbox(audit_id) WHERE delivered_at IS NULL;
 CREATE TABLE IF NOT EXISTS public.incident_notification_recovery_audit (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     audit_id bigint NOT NULL REFERENCES public.incident_notification_outbox(audit_id) ON DELETE RESTRICT,
@@ -52,8 +54,9 @@ FOR EACH ROW EXECUTE FUNCTION public.account_incident_notification();
 -- acceptance: reconcile rather than emitting an unnecessary replay.
 CREATE OR REPLACE FUNCTION public.recover_incident_notification(target_id bigint)
 RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog AS $$
-DECLARE item public.incident_notification_outbox%ROWTYPE;
-DECLARE outcome text;
+DECLARE
+    item public.incident_notification_outbox%ROWTYPE;
+    outcome text;
 BEGIN
     SELECT * INTO item FROM public.incident_notification_outbox WHERE audit_id=target_id FOR UPDATE;
     IF NOT FOUND THEN RETURN 'not_found'; END IF;
