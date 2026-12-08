@@ -832,3 +832,19 @@ jobs:
           persist-credentials: false
       - name: Verify network isolation and deployment lifecycle with Calico
         run: bash tests/drill_kubernetes_rollout.sh
+
+  warehouse-recovery:
+    name: PostgreSQL logical backup and restore contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate backup and restore script syntax
+        run: |
+          bash -n scripts/backup_warehouse.sh
+          bash -n scripts/restore_warehouse.sh
+          bash -n tests/drill_warehouse_backup.sh
+      - name: Rehearse isolated recovery and validate data integrity
+        run: bash tests/drill_warehouse_backup.sh
