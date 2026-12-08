@@ -7,7 +7,12 @@ import (
 	"time"
 )
 
-var operationLogger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+var operationLogger = slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+	if a.Key == slog.MessageKey {
+		a.Key = "event"
+	}
+	return a
+}}))
 
 type operationResponse struct {
 	http.ResponseWriter
