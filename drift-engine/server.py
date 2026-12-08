@@ -1,4 +1,6 @@
 """Bounded HTTP wrapper for the native SentinelAI drift engine."""
+import hashlib
+import hmac
 import json
 import math
 import os
@@ -55,6 +57,46 @@ class DriftBodyLimit:
 
 
 app.add_middleware(DriftBodyLimit)
+
+
+class ServiceAuth:
+    """Check service credentials before reading or validating a request body."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/drift" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        mode = os.getenv("DRIFT_AUTH_MODE", "required")
+        token = os.getenv("DRIFT_BEARER_TOKEN", "")
+        if mode == "local":
+            await self.app(scope, receive, send)
+            return
+        valid_length = 32 <= len(token) <= 512
+        valid_characters = token.isascii() and all(c.isprintable() and not c.isspace() for c in token)
+        if mode != "required" or not valid_length or not valid_characters:
+            await JSONResponse({"detail": "service authentication unavailable"}, status_code=503)(
+                scope, receive, send
+            )
+            return
+        headers = [value for name, value in scope["headers"] if name.lower() == b"authorization"]
+        scheme, separator, supplied = headers[0].partition(b" ") if len(headers) == 1 else (b"", b"", b"")
+        valid_header = bool(separator) and scheme.lower() == b"bearer" and len(supplied) <= 512
+        valid_token = valid_header and hmac.compare_digest(
+            hashlib.sha256(supplied).digest(), hashlib.sha256(token.encode("ascii")).digest()
+        )
+        if not valid_token:
+            await JSONResponse({"detail": "unauthorized"}, status_code=401,
+                               headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})(
+                scope, receive, send
+            )
+            return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(ServiceAuth)
 
 
 @app.exception_handler(RequestValidationError)

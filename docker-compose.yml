@@ -73,6 +73,8 @@ services:
     build: ./drift-engine
     restart: unless-stopped
     environment:
+      DRIFT_AUTH_MODE: ${DRIFT_AUTH_MODE:-required}
+      DRIFT_BEARER_TOKEN: ${DRIFT_BEARER_TOKEN:-}
       DRIFT_PSI_THRESHOLD: ${DRIFT_PSI_THRESHOLD:-0.20}
       DRIFT_KS_THRESHOLD: ${DRIFT_KS_THRESHOLD:-0.10}
       WAREHOUSE_MODE: ${WAREHOUSE_MODE:-postgres}
@@ -93,6 +95,8 @@ services:
     build: ./llm-guard
     restart: unless-stopped
     environment:
+      GUARD_AUTH_MODE: ${GUARD_AUTH_MODE:-required}
+      GUARD_BEARER_TOKEN: ${GUARD_BEARER_TOKEN:-}
       WAREHOUSE_MODE: ${WAREHOUSE_MODE:-postgres}
       DATABASE_URL:   ${DATABASE_URL:?Set DATABASE_URL in .env}
       OLLAMA_HOST:    ${OLLAMA_HOST:-http://ollama:11434}

@@ -9,21 +9,110 @@ Endpoints:
   GET  /health     — liveness probe
   GET  /metrics    — Prometheus metrics
 """
+import hashlib
+import hmac
 import logging
 import os
 from typing import Optional
+from threading import BoundedSemaphore
 
 import psycopg2
 import psycopg2.extras
 import requests
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST
-from pydantic import BaseModel
-from starlette.responses import Response
+from pydantic import BaseModel, Field
+from starlette.responses import JSONResponse, Response
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="SentinelAI LLM Guard", version="1.0.0")
+app = FastAPI(title="SentinelAI LLM Guard", version="1.1.0")
+MAX_BODY_BYTES = 128 * 1024
+SUMMARY_SLOTS = BoundedSemaphore(4)
+
+
+class SummaryBodyLimit:
+    """Limit request bytes before decoding, including chunked bodies."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/summarize" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        body = bytearray()
+        while True:
+            message = await receive()
+            if message["type"] == "http.disconnect":
+                return
+            chunk = message.get("body", b"")
+            if len(body) + len(chunk) > MAX_BODY_BYTES:
+                await JSONResponse({"detail": "request too large"}, status_code=413)(scope, receive, send)
+                return
+            body.extend(chunk)
+            if not message.get("more_body", False):
+                break
+        replayed = False
+
+        async def replay():
+            nonlocal replayed
+            if not replayed:
+                replayed = True
+                return {"type": "http.request", "body": bytes(body), "more_body": False}
+            return await receive()
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(SummaryBodyLimit)
+
+
+class ServiceAuth:
+    """Check service credentials before reading or validating a request body."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope["path"] != "/summarize" or scope["method"] != "POST":
+            await self.app(scope, receive, send)
+            return
+        mode = os.getenv("GUARD_AUTH_MODE", "required")
+        token = os.getenv("GUARD_BEARER_TOKEN", "")
+        if mode == "local":
+            await self.app(scope, receive, send)
+            return
+        valid_length = 32 <= len(token) <= 512
+        valid_characters = token.isascii() and all(c.isprintable() and not c.isspace() for c in token)
+        if mode != "required" or not valid_length or not valid_characters:
+            await JSONResponse({"detail": "service authentication unavailable"}, status_code=503)(
+                scope, receive, send
+            )
+            return
+        headers = [value for name, value in scope["headers"] if name.lower() == b"authorization"]
+        scheme, separator, supplied = headers[0].partition(b" ") if len(headers) == 1 else (b"", b"", b"")
+        valid_header = bool(separator) and scheme.lower() == b"bearer" and len(supplied) <= 512
+        valid_token = valid_header and hmac.compare_digest(
+            hashlib.sha256(supplied).digest(), hashlib.sha256(token.encode("ascii")).digest()
+        )
+        if not valid_token:
+            await JSONResponse({"detail": "unauthorized"}, status_code=401,
+                               headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"})(
+                scope, receive, send
+            )
+            return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(ServiceAuth)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(_request, _exc):
+    return JSONResponse({"detail": "invalid request"}, status_code=422)
+
 
 SUMMARIES_TOTAL   = Counter("llm_guard_summaries_total", "Total summaries generated", ["method"])
 SUMMARY_LATENCY   = Histogram("llm_guard_summary_seconds", "Summary latency in seconds")
@@ -57,11 +146,14 @@ def _ollama_summarize(log_data: str) -> Optional[str]:
         resp = requests.post(
             f"{OLLAMA_HOST}/api/generate",
             json={"model": LLM_MODEL, "prompt": prompt, "stream": False},
-            timeout=30,
+            timeout=(5, 30),
+            allow_redirects=False,
         )
         if resp.status_code == 200:
-            return resp.json().get("response", "")
-    except requests.RequestException:
+            data = resp.json()
+            result = data.get("response") if isinstance(data, dict) else None
+            return result[:16000] if isinstance(result, str) else None
+    except (requests.RequestException, ValueError):
         pass
     return None
 
@@ -80,8 +172,8 @@ def _stub_summarize(log_data: str) -> str:
 # ---------------------------------------------------------------------------
 
 class SummarizeRequest(BaseModel):
-    incident_id: Optional[int] = None
-    log_data: str
+    incident_id: Optional[int] = Field(default=None, gt=0)
+    log_data: str = Field(min_length=1, max_length=16000)
     persist: bool = True
 
 
@@ -107,6 +199,15 @@ def metrics():
 
 @app.post("/summarize", response_model=SummarizeResponse)
 def summarize(req: SummarizeRequest):
+    if not SUMMARY_SLOTS.acquire(blocking=False):
+        raise HTTPException(status_code=503, detail="summary engine busy")
+    try:
+        return _summarize(req)
+    finally:
+        SUMMARY_SLOTS.release()
+
+
+def _summarize(req: SummarizeRequest):
     with SUMMARY_LATENCY.time():
         summary = _ollama_summarize(req.log_data)
         if summary:

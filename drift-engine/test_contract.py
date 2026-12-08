@@ -25,7 +25,7 @@ REFERENCE_SPEC.loader.exec_module(reference)
 class DriftContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.env_patch = patch.dict(os.environ, {"DRIFT_PSI_THRESHOLD": "0.2", "DRIFT_KS_THRESHOLD": "0.1"})
+        cls.env_patch = patch.dict(os.environ, {"DRIFT_PSI_THRESHOLD": "0.2", "DRIFT_KS_THRESHOLD": "0.1", "DRIFT_AUTH_MODE": "local"})
         cls.env_patch.start()
         cls.addClassCleanup(cls.env_patch.stop)
         cls.directory = tempfile.TemporaryDirectory()
@@ -40,6 +40,27 @@ class DriftContract(unittest.TestCase):
 
     def native(self, payload):
         return subprocess.run([self.binary], input=payload, text=True, capture_output=True, timeout=10, check=False)
+
+    def test_authentication_precedes_body_and_native_execution(self):
+        token = "d" * 64
+        payload = {"expected": [1], "actual": [1]}
+        with patch.dict(os.environ, {"DRIFT_AUTH_MODE": "required", "DRIFT_BEARER_TOKEN": ""}):
+            self.assertEqual(self.client.post("/drift", json=payload).status_code, 503)
+        with patch.dict(os.environ, {"DRIFT_AUTH_MODE": "unknown", "DRIFT_BEARER_TOKEN": token}):
+            self.assertEqual(self.client.post("/drift", json=payload).status_code, 503)
+        with patch.dict(os.environ, {"DRIFT_AUTH_MODE": "required", "DRIFT_BEARER_TOKEN": token}):
+            with patch.object(server.subprocess, "run") as run:
+                for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": "Basic " + token}):
+                    result = self.client.post("/drift", content=b"not JSON", headers=headers)
+                    self.assertEqual(result.status_code, 401)
+                    self.assertEqual(result.headers["WWW-Authenticate"], "Bearer")
+                duplicate = [("Authorization", "Bearer " + token)] * 2
+                self.assertEqual(self.client.post("/drift", json=payload, headers=duplicate).status_code, 401)
+                run.assert_not_called()
+            with patch.object(server, "BINARY", self.binary):
+                result = self.client.post("/drift", json=payload, headers={"Authorization": "Bearer " + token})
+                self.assertEqual(result.status_code, 200, result.text)
+        self.assertEqual(self.client.get("/health").status_code, 200)
 
     def test_native_api_parity(self):
         cases = [([1, 1], [1, 1]), ([0.2, 0.8], [0.8, 0.2]), ([0, 1], [1, 0]), ([0.5, 0.5], [0.49, 0.51])]
