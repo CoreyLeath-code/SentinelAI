@@ -24,7 +24,7 @@ def command(args, directory, timeout):
     env = dict(os.environ, AWS_PAGER="", AWS_MAX_ATTEMPTS="2",
                TF_IN_AUTOMATION="1", TF_INPUT="0")
     # Do not allow ambient CLI arguments to alter the reviewed Terraform plan.
-    env = {key: value for key, value in env.items() if not key.startswith("TF_CLI_ARGS")}
+    env = {key: value for key, value in env.items() if not key.startswith(("TF_CLI_ARGS", "TF_VAR_"))}
     return subprocess.check_output(args, cwd=directory, env=env, text=True, timeout=timeout)
 
 
@@ -107,9 +107,12 @@ def delivery(directory, account, project, call=aws, clock=time.monotonic, sleep=
 
 
 def lifecycle(directory, account, project, run=command, smoke=delivery):
-    variables = ["-var", f"project_name={project}", "-var", f"aws_region={REGION}",
-                 "-var", "telemetry_bucket_force_destroy=true",
-                 "-var", "telemetry_retention_days=1"]
+    require(re.fullmatch(r"sentinel-smoke-[0-9a-f]{12}", project), "invalid disposable project")
+    variables = [
+        "-var", f"project_name={project}", "-var", f"aws_region={REGION}",
+        "-var", "telemetry_bucket_force_destroy=true", "-var", "telemetry_retention_days=1",
+        "-var", "telemetry_bucket_name=", "-var", "eks_workload_identity=null",
+    ]
     run(["terraform", "init", "-backend=false", "-input=false"], directory, 180)
     run(["terraform", "plan", "-input=false", "-out=smoke.plan", *variables], directory, 180)
     # Only this newly created isolated state can be destroyed. Always retain
@@ -145,8 +148,8 @@ def main():
     require(identity["Account"] == args.account, "AWS account mismatch")
     project = "sentinel-smoke-" + uuid.uuid4().hex[:12]
     directory = args.work_directory.resolve()
-    directory.mkdir(mode=0o700)
     os.umask(0o077)
+    directory.mkdir(mode=0o700)
     for source in (ROOT / "terraform").glob("*.tf"):
         shutil.copyfile(source, directory / source.name)
     print(f"Disposable project: {project}; recovery state: {directory}", flush=True)
