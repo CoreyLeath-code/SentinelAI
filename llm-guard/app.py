@@ -183,11 +183,11 @@ def _ollama_summarize(log_data: str) -> Optional[str]:
     if not origin:
         return None
     labels = _signal_labels(log_data)
+    signal_json = json.dumps(labels)
     prompt = (
         "Provide an advisory incident summary in 2-3 sentences. "
         "These coarse signals are not confirmed root causes. "
-        "Recommend manual verification; do not invent details. Signals: "
-        + json.dumps(labels)
+        f"Recommend manual verification; do not invent details. Signals: {signal_json}"
     )
     deadline = time.monotonic() + MAX_UPSTREAM_SECONDS
     try:
