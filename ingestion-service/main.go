@@ -402,6 +402,18 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "outbox-replay" {
+		if len(os.Args) != 3 {
+			log.Fatal("usage: sentinel-ingestion outbox-replay EVENT_ID")
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runOutboxReplay(ctx, os.Args[2]); err != nil {
+			log.Fatal("outbox replay failed; verify event state and operator configuration")
+		}
+		log.Print("dead-letter replay scheduled")
+		return
+	}
 	if len(os.Args) > 1 {
 		if len(os.Args) != 2 || os.Args[1] != "outbox-worker" {
 			log.Fatal("unknown command")
