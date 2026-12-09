@@ -4,10 +4,17 @@ from scripts.assess_os_packages import candidates, parse_inventory
 
 
 def report(*packages):
-    return {"SchemaVersion": 2, "Results": [{"Target": "debian",
-        "Vulnerabilities": [{"Severity": "HIGH", "VulnerabilityID": "CVE-TEST",
-                             "PkgName": name, "InstalledVersion": version}
-                            for name, version in packages]}]}
+    return {
+        "SchemaVersion": 2,
+        "Results": [{
+            "Target": "debian",
+            "Vulnerabilities": [
+                {"Severity": "HIGH", "VulnerabilityID": "CVE-TEST",
+                 "PkgName": name, "InstalledVersion": version}
+                for name, version in packages
+            ],
+        }],
+    }
 
 
 def test_classifies_protected_and_optional_packages():
