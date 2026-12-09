@@ -86,13 +86,18 @@ USER 10001:10001
 DOCKERFILE
 docker image inspect "$tag" --format '{{.Id}}' > "$dir/image-id.txt"
 docker run --rm --network none --entrypoint dpkg-query "$tag" -W > "$dir/os-packages.txt"
+for profile in default ncurses-removal; do
+  docker run --rm --network none --entrypoint dpkg-query "sentinelai-base-comparison:$profile" \
+    -W '-f=${binary:Package}\t${Version}\t${db:Status-Status}\n' > "comparison/$profile/installed-status.txt"
+done
 # Check the actual installed-package delta, not just the solver's predicted removals.
 python3 - <<'PY'
 from pathlib import Path
 def inventory(path):
-    return dict(line.split("\t", 1) for line in Path(path).read_text().splitlines())
-before = inventory("comparison/default/os-packages.txt")
-after = inventory("comparison/ncurses-removal/os-packages.txt")
+    rows = (line.split("\t") for line in Path(path).read_text().splitlines())
+    return {name: version for name, version, status in rows if status == "installed"}
+before = inventory("comparison/default/installed-status.txt")
+after = inventory("comparison/ncurses-removal/installed-status.txt")
 removed = set(before) - set(after)
 assert len(removed) == 1 and next(iter(removed)).split(":")[0] == "libncursesw6", removed
 assert all(before.get(name) == version for name, version in after.items())
@@ -104,7 +109,7 @@ else
   echo rejected > "$dir/stdlib-status.txt"
 fi
 case "$service" in
-  drift-engine) probe='import fastapi, uvicorn, psycopg2, server; import subprocess; subprocess.run(["/app/drift_engine"], input="", text=True, capture_output=True, timeout=10)' ;;
+  drift-engine) probe='import fastapi, uvicorn, psycopg2, server; import subprocess; result = subprocess.run(["ldd", "/app/drift_engine"], check=True, capture_output=True, text=True); assert "not found" not in result.stdout' ;;
   llm-guard) probe='import fastapi, uvicorn, requests, psycopg2, app' ;;
   streamlit-dashboard) probe='import streamlit, pandas, psycopg2, requests' ;;
 esac
