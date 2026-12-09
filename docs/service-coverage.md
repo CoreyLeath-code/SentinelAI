@@ -42,3 +42,7 @@ New tests exercise shutdown with a fake mirror, listener bind failure, response 
 ## Startup and command dispatch contracts
 
 The process entry point delegates to a serial lifecycle function that returns sanitized errors and completes deferred cleanup before the outer process exits. Unit tests cover missing or malformed configuration and operator command rejection. The opt-in PostgreSQL fixture exercises warehouse startup, shutdown, repeat metric registration and invalid Firehose configuration with no live AWS traffic. CI requires a positive PASS for the startup fixture. The 73% aggregate regression floor is conservatively below both PR #151 reports; existing per-file floors are retained. New coverage is pending CI; the 80% target and full-duration soak remain open.
+
+## Verified startup coverage and aggregate target
+
+[PR #152](https://github.com/CoreyLeath-code/SentinelAI/pull/152) merged with ten successful workflows and 21 integration jobs. The [combined coverage report](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48249929810/job/148117519471) records 603/728 statements (82.83%), consistent with the Go function report (82.8%). main.go reached 250/307 (81.43%) and runIngestion 78.5%. The aggregate 80% Go statement target has been met on the disposable reference fixture; it does not imply 80% coverage of every file or branch. The proposed aggregate CI floor is now 80%, without relaxing the existing per-file and independent authentication gates.
