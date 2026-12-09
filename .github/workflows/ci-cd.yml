@@ -289,6 +289,21 @@ jobs:
           docker compose down --volumes
           rm -f nginx/dashboard-auth/htpasswd nginx/dashboard-auth/tls.key nginx/dashboard-auth/tls.crt
 
+  dashboard-backend-tls:
+    name: Verified dashboard backend TLS contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: ci-only-local-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
+        with:
+          persist-credentials: false
+      - name: Verify dashboard backend TLS, WebSocket and loopback isolation
+        run: bash tests/verify_dashboard_backend_tls.sh
+
   database-roles:
     name: PostgreSQL least-privilege contract
     runs-on: ubuntu-latest

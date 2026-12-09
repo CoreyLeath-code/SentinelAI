@@ -424,7 +424,7 @@ func main() {
 // the reference HTTP handlers use process-wide configuration and metrics.
 func runIngestion(ctx context.Context, args []string) error {
 	if len(args) == 1 && args[0] == "tls-ready" {
-		return probeTLSReady("https://127.0.0.1:8080/ready", "/run/backend-ca/ca.crt", "ingestion-service")
+		return probeTLSReady(ingestionReadinessURL(), "/run/backend-ca/ca.crt", "ingestion-service")
 	}
 	if len(args) > 0 && args[0] == "outbox-discard" {
 		if len(args) != 3 || args[2] != "--confirm" {
@@ -522,10 +522,7 @@ func runIngestion(ctx context.Context, args []string) error {
 		log.Print("Amazon Data Firehose mirror enabled")
 	}
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
-	}
+	port := ingestionPort()
 
 	log.Printf("SentinelAI Ingestion Service running on :%s (warehouse=%s)", port, warehouseMode)
 	server := &http.Server{

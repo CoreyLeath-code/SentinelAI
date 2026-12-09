@@ -5,6 +5,7 @@ import (
 	"crypto/x509"
 	"errors"
 	"net/http"
+	"net"
 	"os"
 	"time"
 )
@@ -53,4 +54,15 @@ func probeTLSReady(url, caFile, serverName string) error {
 		return errors.New("ingestion not ready")
 	}
 	return nil
+}
+
+func ingestionPort() string {
+	if port := os.Getenv("PORT"); port != "" {
+		return port
+	}
+	return "8080"
+}
+
+func ingestionReadinessURL() string {
+	return "https://" + net.JoinHostPort("127.0.0.1", ingestionPort()) + "/ready"
 }

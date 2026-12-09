@@ -1,0 +1,23 @@
+# Apply after dashboard edge TLS and any segmentation overlays.
+services:
+  streamlit-dashboard:
+    command: ["streamlit", "run", "app.py", "--server.address=127.0.0.1", "--server.port=8502", "--server.headless=true"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8502/_stcore/health',timeout=4).close()"]
+  dashboard-backend-proxy:
+    image: nginx:1.27.5-alpine
+    restart: unless-stopped
+    network_mode: service:streamlit-dashboard
+    volumes:
+      - ./nginx/dashboard-backend-tls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/backend-tls/dashboard:/run/backend-tls:ro
+    depends_on:
+      streamlit-dashboard:
+        condition: service_healthy
+  dashboard-gateway:
+    volumes:
+      - ./nginx/dashboard-gateway-backend-tls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/backend-tls/ca:/run/backend-ca:ro
+    depends_on:
+      dashboard-backend-proxy:
+        condition: service_started
