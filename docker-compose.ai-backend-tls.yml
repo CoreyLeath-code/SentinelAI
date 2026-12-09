@@ -1,0 +1,31 @@
+# Apply after API TLS (and after segmentation when used); separate backend CA.
+services:
+  drift-engine:
+    command: ["uvicorn", "server:app", "--no-access-log", "--host", "0.0.0.0", "--port", "7070", "--ssl-keyfile", "/run/backend-tls/tls.key", "--ssl-certfile", "/run/backend-tls/tls.crt"]
+    volumes:
+      - ./nginx/backend-tls/drift:/run/backend-tls:ro
+      - ./nginx/backend-tls/ca:/run/backend-ca:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://drift-engine:7070/ready',context=ssl.create_default_context(cafile='/run/backend-ca/ca.crt'),timeout=4).close()"]
+  llm-guard:
+    command: ["uvicorn", "app:app", "--no-access-log", "--host", "0.0.0.0", "--port", "8000", "--ssl-keyfile", "/run/backend-tls/tls.key", "--ssl-certfile", "/run/backend-tls/tls.crt"]
+    volumes:
+      - ./nginx/backend-tls/guard:/run/backend-tls:ro
+      - ./nginx/backend-tls/ca:/run/backend-ca:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://llm-guard:8000/health',context=ssl.create_default_context(cafile='/run/backend-ca/ca.crt'),timeout=4).close()"]
+  ai-api-gateway:
+    volumes:
+      - ./nginx/ai-api-backend-tls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/backend-tls/ca:/run/backend-ca:ro
+  streamlit-dashboard:
+    environment:
+      DRIFT_ENGINE_URL: https://drift-engine:7070
+      LLM_GUARD_URL: https://llm-guard:8000
+      REQUESTS_CA_BUNDLE: /run/backend-ca/ca.crt
+    volumes:
+      - ./nginx/backend-tls/ca:/run/backend-ca:ro
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus-ai-backend-tls.yml:/etc/prometheus/prometheus.yml:ro
+      - ./nginx/backend-tls/ca:/run/backend-ca:ro
