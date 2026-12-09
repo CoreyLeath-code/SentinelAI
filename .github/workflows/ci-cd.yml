@@ -688,10 +688,12 @@ jobs:
         shell: bash
         env:
           TEST_INTEGRATED_RESILIENCE: "false"
+          TEST_INGESTION_TRANSACTIONS: "true"
           FIREHOSE_OUTBOX_CAPTURE: "false"
         run: |
+          export TEST_INGESTION_DATABASE_URL="postgres://sentinel_ingestion:${INGESTION_DB_PASSWORD}@127.0.0.1:5432/sentinel?sslmode=disable"
           go test -race -count=1 -v -covermode=atomic -coverprofile=integration-coverage.out ./... | tee integration-coverage-tests.log
-          for test in TestOutboxWorkerPostgres TestOutboxBatchPostgres TestOutboxDeadLetterPostgres TestOutboxRetentionPostgres; do
+          for test in TestIngestionTransactionsPostgres TestOutboxWorkerPostgres TestOutboxBatchPostgres TestOutboxDeadLetterPostgres TestOutboxRetentionPostgres; do
             grep -F -- "--- PASS: $test " integration-coverage-tests.log
           done
       - name: Report combined unit and PostgreSQL statement coverage
