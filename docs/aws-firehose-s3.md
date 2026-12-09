@@ -123,48 +123,19 @@ After separately provisioning the database worker role, verified TLS connection 
 The offline contracts validate the role trust and rendered worker configuration; they do not prove successful STS assumption, private endpoint connectivity or actual Firehose delivery. No AWS resources are created by ordinary CI. Live opt-in delivery, cleanup verification and measured performance remain separate acceptance gates.
 
 
-## Opt-in disposable AWS delivery drill
+## Explicitly opted-in disposable AWS delivery rehearsal
 
-**Not executed by normal CI.** Use a dedicated non-production AWS account,
-short-lived authorized credentials and an approved budget. The operator
-must first review the Terraform resources and account-level cost controls;
-the harness bounds workload and time, not the AWS invoice. It provisions
-a unique copy of the telemetry stack (including ECR and IAM resources),
-sends exactly one synthetic NDJSON record, and attempts destruction even
-if delivery fails. Never point it at an existing stack or production account.
-
-Prerequisites: Python 3.10+, AWS CLI v2, Terraform 1.7+, configured AWS
-credentials, permission to provision and destroy the reference stack and
-inspect its delivery objects, and access to the public provider registry.
-
-From the repository root:
+This command is intentionally not called by ordinary CI. Use a dedicated sandbox AWS account, short-lived credentials, a reviewed checkout, AWS CLI v2 and Terraform 1.13.3. Obtain explicit cost approval, configure an account budget and review service quotas before executing. The test creates a fresh random-named stack in us-east-1 (including the existing module's ECR repository); it checks the caller account and a create-only allowlisted plan of 14 resources, and publishes one small synthetic record. It accepts only the generated destination bucket and stream. No production event, existing Terraform state, shared bucket or existing EKS role is used.
 
 ```bash
-python3 -m unittest scripts.test_firehose_live_smoke
-python3 scripts/firehose_live_smoke.py --account YOUR_SANDBOX_ACCOUNT_ID --region us-east-1 --allow-billable-sandbox
+python3 scripts/drill_aws_delivery.py \
+  --account YOUR_12_DIGIT_SANDBOX_ACCOUNT_ID \
+  --work-directory /protected/new-smoke-state-directory \
+  --accept-aws-charges
 ```
 
-The harness checks the account before provisioning and cleanup, uses a fresh
-local state directory and random resource names, rejects non-create changes
-in the initial plan, checks Firehose encryption and waits up to approximately
-eight minutes (plus bounded CLI calls) for the exact marker in a GZIP S3
-object with AES256 server-side encryption. It uses no customer data. Terraform
-operations have separate time limits; cleanup runs in a finally block and
-checks empty managed state, stream absence and bucket absence. An unexpected
-AWS response or missing evidence fails the drill. It does not test IRSA
-assumption, the Go application's full outbox path or sustained throughput.
+The harness checks active direct-PUT stream encryption, the encrypted PutRecord response, destination and GZIP format, S3 SSE-S3 metadata and exact synthetic record contents. It bounds object count and decompressed size, polling to five minutes (individual CLI calls have separate timeouts), and Terraform operations with explicit deadlines. AWS service fees, retries, delayed delivery and failed cleanup are not a guaranteed dollar cap. Do not run unattended or against an account containing production resources.
 
-**Recovery:** record the printed recovery directory. If cleanup fails, is
-interrupted, or credentials expire, restore the same approved account identity,
-enter that directory and run `terraform plan -destroy` followed by a reviewed
-`terraform destroy`. Never delete the local state or switch accounts until
-cleanup is verified. Inspect the account inventory for the unique
-sentinel-smoke prefix (including ECR, IAM and CloudWatch), since empty local
-state alone cannot prove that no orphan was created. SIGKILL, machine loss
-and partial provider failures can bypass automated cleanup; use an independent
-sandbox resource and billing review. Do not share state or credentials.
+After apply starts, the harness attempts Terraform destroy in a finally block and checks for an empty Terraform state, including on delivery or partial apply failure. Force-destroy is enabled only for the newly planned disposable bucket; no existing state is reused. The local directory is deliberately retained even on success. If cleanup fails or the process is interrupted, inspect its state and the AWS console in the verified account, retry the reviewed destroy command using the original project and variables, and independently confirm that the stream, bucket (including versions), IAM roles/policies, log group and ECR repository are absent. Retain the state until verification, and protect it as sensitive data. An empty Terraform state is not independent proof that every remote resource is gone. Never delete unfamiliar resources to recover a failed test.
 
-Record the tested commit, region, date, approved budget, marker/encryption
-result, cleanup result and independent inventory review in the release
-evidence. Until an authorized operator executes and verifies this drill,
-the Phase 5 live cloud gate remains open.
+The offline tests exercise the plan guard, encryption/payload checks, successful and failed delivery cleanup and partial-apply cleanup without AWS credentials. They do not execute a real deployment, evaluate real IAM enforcement, prove EKS token assumption or verify remote deletion. Record real cloud results separately only after authorized execution.
