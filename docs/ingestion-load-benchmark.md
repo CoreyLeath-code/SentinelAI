@@ -27,3 +27,24 @@ The harness records actual attempted and accepted requests/s, p50/p95/p99 succes
 | 4096 | 16 | 876.02 | 16.89 | 28.61 | 31.04 |
 
 These measured values include process launch, serialization and validation. They are not HTTP or production throughput. The hosted-runner results are a reference measurement, not a strict performance threshold. Raw evidence: [CI artifact](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48193847732/artifacts/16234115118).
+
+
+## Verified HTTP baseline and overload evidence
+
+[PR #142](https://github.com/CoreyLeath-code/SentinelAI/pull/142) merged with 9/9 workflows and 19/19 integration jobs. [Measured HTTP job](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48195703045/job/147934788752), tested merge SHA `6f84620e716c9b28f0c34fa6ee7aa6dc46d0bcfb`, four logical CPUs, Linux x86_64, Python 3.11.18.
+
+| Scenario | Attempts | Accepted | HTTP 429 | Accepted/s | p50 ms | p95 ms | p99 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | 200 | 200 | 0 | 39.97 | 1.66 | 3.66 | 14.90 |
+| Stress | 1200 | 247 | 953 | 533.06 | 13.52 | 81.65 | 110.84 |
+| Recovery | 80 | 80 | 0 | 39.97 | 1.74 | 2.24 | 2.37 |
+
+All 527 unique acknowledged events were persisted exactly once; no missing, unexpected or duplicate rows. Authentication denial returned 401 and identical retry returned 202. Stress throughput is a sub-second burst, not sustainable capacity. The observed 429s are expected gateway throttling.
+
+## Sustained ingestion soak
+
+The Performance Benchmarking workflow runs a 15-second short contract at 40 scheduled arrivals/s on PR and main builds. To run the full 1,800-second soak, open Actions > Performance Benchmarking > Run workflow and enable the boolean full_soak input. The full run schedules 100 arrivals/s (180,000 total), matching the current gateway rate limit. No gateway setting is loosened. Both modes build a fresh local Compose stack with three ingestion replicas and least-privilege PostgreSQL credentials; Firehose and outbox capture are disabled.
+
+The driver uses monotonic scheduled arrival slots, caps in-flight work at 32 requests, counts missed slots, and does not queue catch-up bursts. It reports attempted response codes, accepted latency percentiles, actual successful throughput and exact persisted event reconciliation. The resource monitor samples all five live containers every five seconds, records CPU percentage and memory bytes in JSONL, and summarizes sampled peaks and first/last memory. Container identity and restart counts must remain unchanged. Docker samples are observations, not exact instantaneous maxima or proof of absence of memory leaks. Samples with incomplete container coverage, missing monitoring or gaps over 15 seconds fail acceptance.
+
+Full acceptance requires the full duration, under 0.1% unsuccessful scheduled arrivals (including throttling and skipped slots), accepted p95 at most 200 ms, zero missing/extra/duplicate rows, and no observed container restarts or monitoring failures. Actual accepted throughput is reported; the 100/s offered target is not a guarantee of 100 successful/s. The short contract exercises the harness without claiming full-duration acceptance. The raw JSON summary and resource samples are uploaded before isolated volume cleanup. Run evidence must be inspected before marking the roadmap complete.
