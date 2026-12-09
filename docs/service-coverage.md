@@ -34,3 +34,11 @@ The new opt-in PostgreSQL contract runs only against the explicitly isolated fix
 ## Lifecycle contracts and regression guard
 
 New tests exercise shutdown with a fake mirror, listener bind failure, response logging, missing operator records, stale/missing leases, canceled worker startup and polling cancellation using the disposable PostgreSQL fixture. No live AWS calls are required. The integration job must positively report the lifecycle contract passing. Its combined profile is subject to a 64.6% aggregate floor and individual file floors rounded down from PR #150 (100% auth, 76% Firehose, 54% main, 84% outbox, 88% batch, 49% dead-letter, 80% metrics, 55% worker, 66% logging). This provisional floor prevents material regression; it is not a replacement for the broader 80% target. The isolated unit profile retains its existing independent authentication gate. Actual new measurements remain pending.
+
+## Verified lifecycle coverage
+
+[PR #151](https://github.com/CoreyLeath-code/SentinelAI/pull/151) merged with ten successful workflows and 21 integration jobs. The [combined coverage job](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48205499924/job/147968255689) reported 530/718 statements (73.82%) in the JSON summary and 73.7% in the Go function report; retain both reports rather than treating them as identical. The JSON summary reports main.go 177/297 (59.60%), outbox dead-letter 45/53 (84.91%), outbox metrics 44/45 (97.78%), worker 68/92 (73.91%) and request logging 27/33 (81.82%). The function report records serveUntilShutdown at 84.2% and main at 0%. All integration regression checks passed.
+
+## Startup and command dispatch contracts
+
+The process entry point delegates to a serial lifecycle function that returns sanitized errors and completes deferred cleanup before the outer process exits. Unit tests cover missing or malformed configuration and operator command rejection. The opt-in PostgreSQL fixture exercises warehouse startup, shutdown, repeat metric registration and invalid Firehose configuration with no live AWS traffic. CI requires a positive PASS for the startup fixture. The 73% aggregate regression floor is conservatively below both PR #151 reports; existing per-file floors are retained. New coverage is pending CI; the 80% target and full-duration soak remain open.
