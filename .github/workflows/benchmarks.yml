@@ -57,3 +57,30 @@ jobs:
           path: benchmark-results.json
           if-no-files-found: error
           retention-days: 30
+
+  native-benchmark:
+    name: Native C++ CLI concurrency benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile optimized native binary
+        run: |
+          g++ --version | head -n 1
+          g++ -O2 -std=c++17 -Wall -Wextra -Werror drift-engine/drift_engine.cpp -o "${RUNNER_TEMP}/sentinel-drift"
+      - name: Measure and validate native CLI concurrency
+        run: |
+          python benchmarks/run_native_benchmark.py --binary "${RUNNER_TEMP}/sentinel-drift" --output native-benchmark-results.json
+      - name: Upload measured native evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinelai-native-benchmark-${{ github.sha }}
+          path: native-benchmark-results.json
+          if-no-files-found: error
+          retention-days: 30
