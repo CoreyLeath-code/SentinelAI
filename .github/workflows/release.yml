@@ -33,8 +33,10 @@ jobs:
       - name: Verify semantic-version tag and changelog
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          tag="${{ github.ref_name }}"
+          tag="$RELEASE_TAG"
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Invalid semantic-version tag: $tag" >&2
             exit 1
@@ -79,6 +81,7 @@ jobs:
       enforce: ${{ startsWith(github.ref, 'refs/tags/') }}
 
   candidate:
+    needs: validate
     name: Build and scan exact candidate (${{ matrix.service }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
