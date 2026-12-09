@@ -21,10 +21,10 @@ jobs:
 
     steps:
       - name: ⬇️ Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
 
       - name: 🐍 Set up Python Environment
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified CI resolution
         with:
           python-version: '3.11'
           cache: 'pip'
@@ -42,7 +42,7 @@ jobs:
 
       - name: Upload test evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified CI resolution
         with:
           name: sentinelai-test-evidence
           path: |
@@ -63,7 +63,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
 
       - name: Validate NGINX configuration
         run: |
@@ -128,14 +128,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
         with:
           persist-credentials: false
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version: "1.26.10"
           cache-dependency-path: ingestion-service/go.sum
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified CI resolution
         with:
           python-version: "3.11"
       - name: Verify coverage accounting
@@ -151,7 +151,7 @@ jobs:
           python benchmarks/check_go_coverage.py --profile ingestion-service/unit-coverage.out --output go-coverage-summary.json
       - name: Upload Go coverage evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified CI resolution
         with:
           name: sentinelai-go-unit-coverage
           path: |
@@ -165,8 +165,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified CI resolution
         with:
           python-version: "3.11"
           cache: pip
@@ -185,10 +185,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified CI resolution
         with:
           python-version: "3.11"
       - name: Install drift contract dependencies
@@ -209,7 +209,7 @@ jobs:
           python benchmarks/check_native_coverage.py --report drift_engine.gcov.json.gz --source drift-engine/drift_engine.cpp --output native-coverage-summary.json
       - name: Upload native coverage evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified CI resolution
         with:
           name: sentinelai-native-coverage-${{ github.sha }}
           path: |
@@ -223,8 +223,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified CI resolution
         with:
           python-version: "3.11"
           cache: pip
@@ -243,7 +243,7 @@ jobs:
       DATABASE_URL: postgres://sentinel:ci-only-local-password@postgres:5432/sentinel?sslmode=disable
       GF_ADMIN_PASSWORD: ci-only-not-used
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
       - name: Generate disposable credentials and certificate
         run: |
           password="$(openssl rand -hex 24)"
@@ -304,7 +304,7 @@ jobs:
       GUARD_DB_PASSWORD: "b2222222222222222222222222222222"
       DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
       - name: Provision fresh warehouse and dedicated roles twice
         run: |
           docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up -d --wait postgres
@@ -466,7 +466,7 @@ jobs:
       DRIFT_AUTH_MODE: local
       GUARD_AUTH_MODE: local
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
       - name: Generate disposable certificate
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
@@ -520,7 +520,7 @@ jobs:
       DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
       COMPOSE_FILE: docker-compose.yml:docker-compose.database-roles.yml:docker-compose.postgres-tls.yml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
       - name: Generate disposable CA and PostgreSQL server certificate
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
@@ -577,7 +577,7 @@ jobs:
       GUARD_BEARER_TOKEN: "ci-guard-only-token-000000000000000"
       COMPOSE_FILE: docker-compose.yml:docker-compose.database-roles.yml:docker-compose.postgres-tls.yml:docker-compose.api-tls.yml:docker-compose.dashboard-tls.yml:docker-compose.segmented.yml
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
       - name: Generate disposable CA and PostgreSQL server certificate
         run: |
           openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
@@ -702,7 +702,7 @@ jobs:
           python3 benchmarks/check_go_coverage.py --profile ingestion-service/integration-coverage.out --output go-integration-coverage-summary.json --integration-gate
       - name: Upload combined Go coverage evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified CI resolution
         with:
           name: sentinelai-go-integration-coverage
           path: |
@@ -741,7 +741,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified CI resolution
         with:
           python-version: "3.11"
       - name: Install native API test dependencies
@@ -767,7 +767,7 @@ jobs:
           python -m coverage report --show-missing --fail-under=80
       - name: Upload drift API coverage evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4, verified CI resolution
         with:
           name: sentinelai-drift-api-coverage
           path: drift-api-coverage.json
@@ -880,7 +880,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified CI resolution
         with:
           python-version: "3.11"
       - name: Install native API test dependencies
