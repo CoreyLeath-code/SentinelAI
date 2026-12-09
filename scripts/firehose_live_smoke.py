@@ -39,6 +39,14 @@ def validate_plan(plan):
             raise RuntimeError("Disposable plan is not create-only")
 
 
+def require_absent(args, expected_error, env, cwd):
+    result = subprocess.run(["aws", "--no-cli-pager", *args], env=env,
+                            cwd=cwd, timeout=60, capture_output=True, text=True,
+                            check=False)
+    if result.returncode == 0 or expected_error not in result.stderr:
+        raise RuntimeError("Cloud cleanup could not be confirmed: " + args[0])
+
+
 def contains_marker(path, marker):
     with gzip.open(path, "rb") as stream:
         body = stream.read(1_048_577)
@@ -126,7 +134,8 @@ def main():
                             separators=(",", ":")).encode("ascii")
         payload = cwd / "marker.ndjson"
         payload.write_bytes(marker + b"\n")
-        result = aws_json(["firehose", "put-record", "--delivery-stream-name", stream,
+        result = aws_json(["firehose", "put-record", "--cli-binary-format", "base64",
+                           "--delivery-stream-name", stream,
                            "--record", json.dumps({"Data": base64.b64encode(
                                payload.read_bytes()).decode("ascii")})], env, cwd)
         if not result.get("RecordId"):
@@ -140,7 +149,12 @@ def main():
         remaining = run(["terraform", "state", "list"], env, cwd)
         if any(not line.startswith("data.") for line in remaining.splitlines()):
             raise RuntimeError("Managed resources remain in disposable state")
-        print("PASS: Terraform destroy completed; no managed resources remain in state")
+        require_absent(["firehose", "describe-delivery-stream",
+                        "--delivery-stream-name", project + "-telemetry"],
+                       "(ResourceNotFoundException)", env, cwd)
+        require_absent(["s3api", "head-bucket", "--bucket", bucket],
+                       "(404)", env, cwd)
+        print("PASS: destroy completed, managed state empty, stream and bucket absent")
     print("Drill complete. Retain the recovery directory until cloud inventory is reviewed.")
 
 
