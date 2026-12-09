@@ -693,13 +693,13 @@ jobs:
         run: |
           export TEST_INGESTION_DATABASE_URL="postgres://sentinel_ingestion:${INGESTION_DB_PASSWORD}@127.0.0.1:5432/sentinel?sslmode=disable"
           go test -race -count=1 -v -covermode=atomic -coverprofile=integration-coverage.out ./... | tee integration-coverage-tests.log
-          for test in TestIngestionTransactionsPostgres TestOutboxWorkerPostgres TestOutboxBatchPostgres TestOutboxDeadLetterPostgres TestOutboxRetentionPostgres; do
+          for test in TestIngestionTransactionsPostgres TestOutboxLifecyclePostgres TestOutboxWorkerPostgres TestOutboxBatchPostgres TestOutboxDeadLetterPostgres TestOutboxRetentionPostgres; do
             grep -F -- "--- PASS: $test " integration-coverage-tests.log
           done
       - name: Report combined unit and PostgreSQL statement coverage
         run: |
           (cd ingestion-service && go tool cover -func=integration-coverage.out) | tee go-integration-coverage-functions.txt
-          python3 benchmarks/check_go_coverage.py --profile ingestion-service/integration-coverage.out --output go-integration-coverage-summary.json
+          python3 benchmarks/check_go_coverage.py --profile ingestion-service/integration-coverage.out --output go-integration-coverage-summary.json --integration-gate
       - name: Upload combined Go coverage evidence
         if: always()
         uses: actions/upload-artifact@v4

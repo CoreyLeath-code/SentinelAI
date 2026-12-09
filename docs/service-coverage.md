@@ -25,3 +25,12 @@ The raw profile, function report, test log and per-file summary are retained sep
 ## In-process ingestion transaction coverage
 
 The new opt-in PostgreSQL contract runs only against the explicitly isolated fixture after the HTTP resilience drill has drained the queue. It calls the real HTTP mux from the instrumented test binary, verifies the restricted ingestion role, tests primary-only and transactional outbox writes, identical and conflicting retries, generated identities, readiness and draining, a deliberately exhausted capacity ledger with transactional rollback, successful worker settlement and failed readiness/writes with a closed database pool. It verifies actual persisted counts and ledger consistency, and uses the ingestion role to read the aggregate outbox snapshot. The synthetic capacity test is not a 10,000-event workload. The workflow requires the test to pass rather than skip. No production data or AWS delivery is involved. Coverage remains pending CI; aggregate Go coverage is still below the proposed target.
+
+
+## Verified ingestion transaction coverage
+
+[PR #150](https://github.com/CoreyLeath-code/SentinelAI/pull/150) merged with ten successful workflows, 21 integration jobs and five benchmark jobs. [Combined coverage evidence](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48204200288/job/147963836545) records 464/718 statements (64.62%), main.go 161/297 (54.21%), outbox capture 16/19 (84.21%) and outbox metrics 36/45 (80%). The logHandler function reached 80.7%; the main entry point and serveUntilShutdown were uninstrumented. This is not full-service 80% coverage.
+
+## Lifecycle contracts and regression guard
+
+New tests exercise shutdown with a fake mirror, listener bind failure, response logging, missing operator records, stale/missing leases, canceled worker startup and polling cancellation using the disposable PostgreSQL fixture. No live AWS calls are required. The integration job must positively report the lifecycle contract passing. Its combined profile is subject to a 64.6% aggregate floor and individual file floors rounded down from PR #150 (100% auth, 76% Firehose, 54% main, 84% outbox, 88% batch, 49% dead-letter, 80% metrics, 55% worker, 66% logging). This provisional floor prevents material regression; it is not a replacement for the broader 80% target. The isolated unit profile retains its existing independent authentication gate. Actual new measurements remain pending.
