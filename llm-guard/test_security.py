@@ -19,6 +19,14 @@ class GuardSecurity(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
 
+    def test_explicit_route_inventory(self):
+        routes = {(route.path, method) for route in guard.app.routes
+                  for method in getattr(route, "methods", set())}
+        self.assertEqual(routes, {("/health", "GET"), ("/metrics", "GET"), ("/summarize", "POST")})
+        for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+
     def test_missing_and_invalid_credentials(self):
         with patch.object(guard, "_ollama_summarize") as llm:
             for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": "Basic " + self.token}):
