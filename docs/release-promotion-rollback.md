@@ -47,3 +47,7 @@ python3 -m scripts.verify_release_bundle ./downloaded-release --tag v0.2.0 --com
 ```
 
 The verifier requires the exact expected repository, commit, eleven successful workflow records, versioned registry names, immutable digests, scan/SBOM checksums, valid CycloneDX inventory and zero unresolved HIGH/CRITICAL findings. The archive checksum uses a portable basename. This detects missing, inconsistent or corrupted evidence; it is not an independent signature or registry verification. Obtain trusted release evidence and separately verify the registry digests and deployment rollback. The tag-only verification path has not yet executed; ordinary CI tests use synthetic bundles.
+
+## Bundled release preflight
+
+The readiness checker reports every incomplete Phase 1–6 checklist item and any missing minimum checklist entries in one invocation. The exact-source workflow checker also reports all failed or unavailable required workflows in one invocation, retaining its fail-closed behavior and never writing success evidence when any gate fails. Run these against the reviewed source before creating a release tag. Security scans and independently verified cloud evidence remain separate gates; neither checker substitutes for them.

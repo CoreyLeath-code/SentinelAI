@@ -30,6 +30,12 @@ class ReleaseWorkflowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "release blocked by ci.yml"):
             check_all(REPO, SHA, lambda *_: report())
 
+    def test_multiple_failed_workflows_reported(self):
+        with self.assertRaises(ValueError) as caught:
+            check_all(REPO, SHA, lambda *_: report())
+        for workflow in REQUIRED:
+            self.assertIn(f"release blocked by {workflow}:", str(caught.exception))
+
     def test_newest_failure_or_pending_blocks_old_success(self):
         for state in ({"status": "queued", "conclusion": None},
                       {"status": "completed", "conclusion": "failure"},
