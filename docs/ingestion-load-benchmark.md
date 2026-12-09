@@ -66,4 +66,33 @@ Full soak retains the under-0.1% failure requirement and p95 at most 200 ms, and
 
 [PR #152](https://github.com/CoreyLeath-code/SentinelAI/pull/152) initially exceeded the unchanged 50 ms short-soak p95 budget (117.31 ms; 600/600 persisted). The [rerun](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48249929832/job/148119352312) passed: 600/600 accepted and persisted, 39.9993 accepted/s, p50 2.28 ms, p95 2.56 ms, p99 3.62 ms, no missed arrivals or monitoring errors. The initial spike's root cause remains unconfirmed; both observations are retained.
 
-In addition to manual dispatch, the exact same-repository PR head branch `validation/full-soak-phase6` explicitly selects the existing full-duration test. Ordinary PRs, forks and main pushes retain short mode. This bounded reference CI validation uses no live AWS, production credentials or production data. All existing 1,800-second, throughput, latency, persistence, failure and resource budgets are unchanged. Do not mark the full soak complete until its actual CI evidence is reviewed.
+For PR #153 only, the exact same-repository PR head branch `validation/full-soak-phase6` explicitly selected the existing full-duration test. This one-time trigger is removed following verification; future full tests use explicit workflow dispatch. Ordinary PRs, forks and main pushes retain short mode. This bounded reference CI validation uses no live AWS, production credentials or production data. All existing 1,800-second, throughput, latency, persistence, failure and resource budgets are unchanged. Do not mark the full soak complete until its actual CI evidence is reviewed.
+
+## Verified full-duration reference soak
+
+[PR #153](https://github.com/CoreyLeath-code/SentinelAI/pull/153) merged with nine successful workflows, 21 integration jobs and five benchmark jobs. The [full soak job](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48251012282/job/148121118332) reported `FULL_SOAK: true`, mode full and a passing v1 regression gate, with tested merge SHA `4826abbb1c9b283682661b8c26a4214af7cab582`. [Raw summary and resource sample artifact](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48251012282/artifacts/16260018193) was uploaded (30-day retention); the numbers below are transcribed from the job log, not an independent analysis of the ZIP.
+
+| Metric | Measured |
+|---|---:|
+| Scheduled duration | 1,800 s |
+| Elapsed including drain | 1,800.000727619 s |
+| Scheduled / accepted / persisted | 180,000 / 180,000 / 180,000 |
+| Accepted throughput | 99.9999596 events/s |
+| Missed arrivals / failures | 0 / 0 |
+| p50 / p95 / p99 | 0.983 / 1.091 / 1.751 ms |
+| Missing / unexpected / duplicate rows | 0 / 0 / 0 |
+| Restart counts and container identities | Unchanged |
+| Complete resource samples / max gap | 360 / 5.010 s |
+| Monitor errors | 0 |
+
+Linux x86_64 (kernel 7.0.0-1020-azure, glibc 2.43), four logical CPUs, Python 3.11.18; three Go replicas, NGINX and PostgreSQL. Peak sampled CPU and memory from the job summary:
+
+| Container | CPU % | Memory bytes |
+|---|---:|---:|
+| Ingestion 1 | 3.47 | 9,974,055 |
+| Ingestion 2 | 3.19 | 10,256,122 |
+| Ingestion 3 | 3.28 | 10,096,738 |
+| NGINX | 3.40 | 6,082,789 |
+| PostgreSQL | 10.50 | 122,683,392 |
+
+This satisfies the defined full-duration reference performance gate; no live AWS, Snowflake, TLS deployment or production capacity claim follows. Memory includes cache and workload growth; the observed sample trajectory is not proof of no leaks. Keep the v1 provisional budgets unchanged: comparable-profile short runs include both the earlier 117.31 ms failure and the 2.56 ms passing rerun; one full run does not establish statistical stability across hosts. Future baseline tightening requires additional comparable observations. Retain this summary even after CI artifacts expire.
