@@ -18,14 +18,14 @@ def select_success(report, sha, repository):
         raise ValueError("invalid workflow inventory")
     runs = report.get("workflow_runs")
     count = report.get("total_count")
-    if not isinstance(runs, list) or type(count) is not int or count != len(runs) or not runs:
+    if not isinstance(runs, list) or not isinstance(count, int) or isinstance(count, bool) or count != len(runs) or not runs:
         raise ValueError("missing or truncated workflow inventory")
     for run in runs:
         if (not isinstance(run, dict) or run.get("head_sha") != sha
                 or run.get("head_branch") != "main" or run.get("event") != "push"
                 or (run.get("head_repository") or {}).get("full_name") != repository):
             raise ValueError("workflow source identity mismatch")
-        if any(type(run.get(key)) is not int or run[key] < 1
+        if any(not isinstance(run.get(key), int) or isinstance(run[key], bool) or run[key] < 1
                for key in ("id", "run_number", "run_attempt")):
             raise ValueError("invalid workflow run identity")
     latest = max(runs, key=lambda run: (run["run_number"], run["run_attempt"], run["id"]))
