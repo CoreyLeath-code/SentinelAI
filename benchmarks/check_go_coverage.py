@@ -53,8 +53,8 @@ INTEGRATION_FLOORS = {
 
 def integration_gate(result):
     errors = []
-    if result["statement_coverage_percent"] < 73.0:
-        errors.append("aggregate statement coverage below 73 percent")
+    if result["statement_coverage_percent"] < 80.0:
+        errors.append("aggregate statement coverage below 80 percent")
     for name, minimum in INTEGRATION_FLOORS.items():
         row = result["files"].get("sentinel/ingestion-service/" + name)
         if row is None or row["statement_coverage_percent"] < minimum:
