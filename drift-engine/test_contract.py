@@ -48,6 +48,14 @@ class DriftContract(unittest.TestCase):
     def native(self, payload):
         return subprocess.run([self.binary], input=payload, text=True, capture_output=True, timeout=10, check=False)
 
+    def test_explicit_route_inventory(self):
+        routes = {(route.path, method) for route in server.app.routes
+                  for method in getattr(route, "methods", set())}
+        self.assertEqual(routes, {("/health", "GET"), ("/ready", "GET"), ("/metrics", "GET"), ("/drift", "POST")})
+        for path in ("/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"):
+            with self.subTest(path=path):
+                self.assertEqual(self.client.get(path).status_code, 404)
+
     def test_authentication_precedes_body_and_native_execution(self):
         token = "d" * 64
         payload = {"expected": [1], "actual": [1]}
