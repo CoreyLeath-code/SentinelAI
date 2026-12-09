@@ -1,0 +1,10 @@
+# Apply after dashboard-backend-tls.yml. Dedicated client CA must issue only gateway identities.
+services:
+  dashboard-backend-proxy:
+    volumes:
+      - ./nginx/dashboard-backend-mtls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/backend-tls/dashboard-client-ca:/run/dashboard-client-ca:ro
+  dashboard-gateway:
+    volumes:
+      - ./nginx/dashboard-gateway-backend-mtls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/backend-tls/dashboard-client:/run/dashboard-client:ro
