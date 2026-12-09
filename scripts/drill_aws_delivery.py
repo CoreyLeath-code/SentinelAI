@@ -136,6 +136,17 @@ def verify_plan(plan, account, project):
     require(bucket["force_destroy"] is True, "disposable bucket cleanup not enabled")
     stream = resources["aws_kinesis_firehose_delivery_stream.sentinel_telemetry"]["after"]
     require(stream["name"] == project + "-telemetry", "planned stream identity mismatch")
+    expected_names = {
+        "aws_ecr_repository.sentinel_repo": project + "-repo",
+        "aws_iam_role.firehose": project + "-firehose-delivery",
+        "aws_iam_role_policy.firehose_delivery": project + "-firehose-delivery",
+        "aws_iam_policy.firehose_writer": project + "-firehose-writer",
+        "aws_cloudwatch_log_group.firehose": "/aws/firehose/" + project + "-telemetry",
+        "aws_cloudwatch_log_stream.firehose": "S3Delivery",
+    }
+    for address, name in expected_names.items():
+        require(resources[address]["after"].get("name") == name,
+                "unexpected planned resource name: " + address)
 
 
 def verify_account(directory, account):
@@ -151,6 +162,11 @@ def verify_remote_cleanup(directory, account, project):
          "(ResourceNotFoundException)"),
         (("s3api", "head-bucket", "--bucket", bucket, "--expected-bucket-owner", account),
          "(404)"),
+        (("ecr", "describe-repositories", "--registry-id", account,
+          "--repository-names", project + "-repo"), "(RepositoryNotFoundException)"),
+        (("iam", "get-role", "--role-name", project + "-firehose-delivery"), "(NoSuchEntity)"),
+        (("iam", "get-policy", "--policy-arn",
+          f"arn:aws:iam::{account}:policy/{project}-firehose-writer"), "(NoSuchEntity)"),
     )
     for args, expected in checks:
         try:
@@ -160,7 +176,14 @@ def verify_remote_cleanup(directory, account, project):
                     "remote cleanup could not be verified: " + args[0])
         else:
             raise RuntimeError("remote resource still exists: " + args[0])
-    print("Confirmed stream and bucket absence; independent inventory still required", flush=True)
+    log_group = "/aws/firehose/" + stream
+    logs = aws(directory, "logs", "describe-log-groups", "--log-group-name-prefix",
+               log_group, "--max-items", "10")
+    require(not logs.get("NextToken"), "log group inventory truncated")
+    require(isinstance(logs.get("logGroups"), list), "invalid log group inventory")
+    require(not any(item.get("logGroupName") == log_group for item in logs["logGroups"]),
+            "remote log group still exists")
+    print("Confirmed absence of stream, bucket, ECR repository, IAM role/policy and log group", flush=True)
 
 
 def lifecycle(directory, account, project, run=command, smoke=delivery,
@@ -214,6 +237,9 @@ def main():
     directory.mkdir(mode=0o700)
     for source in (ROOT / "terraform").glob("*.tf"):
         shutil.copyfile(source, directory / source.name)
+    lock = ROOT / "terraform" / ".terraform.lock.hcl"
+    if lock.is_file():
+        shutil.copyfile(lock, directory / lock.name)
     print(f"Disposable project: {project}; recovery state: {directory}", flush=True)
     lifecycle(directory, args.account, project)
 
