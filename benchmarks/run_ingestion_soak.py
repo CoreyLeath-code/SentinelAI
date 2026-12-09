@@ -48,12 +48,10 @@ def inventory(ids):
 
 
 def memory_bytes(raw):
-    number, unit = raw.split("/")[0].strip().split() if " " in raw.split("/")[0].strip() else ("", "")
-    if not number:
-        # Docker emits values such as 18.2MiB without a space.
-        value = raw.split("/")[0].strip()
-        index = next((i for i, ch in enumerate(value) if ch.isalpha()), len(value))
-        number, unit = value[:index], value[index:]
+    # Docker emits values such as 18.2MiB, optionally with a space.
+    value = raw.split("/")[0].strip()
+    index = next((i for i, ch in enumerate(value) if ch.isalpha()), len(value))
+    number, unit = value[:index].strip(), value[index:]
     factors = {"B": 1, "KiB": 1024, "MiB": 1024**2, "GiB": 1024**3,
                "TiB": 1024**4, "kB": 1000, "MB": 1000**2, "GB": 1000**3}
     size = float(number) * factors[unit]
@@ -89,7 +87,7 @@ def monitor(ids, started, stop, path, samples, errors):
                 handle.write(json.dumps(row) + "\n")
                 handle.flush()
                 stop.wait(max(0, SAMPLE_SECONDS - (time.monotonic() - tick)))
-    except (OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as exc:
         errors.append(type(exc).__name__)
 
 
@@ -188,7 +186,7 @@ def main():
     failure_fraction = (scheduled - len(accepted)) / scheduled
     latency = {name: percentile(latencies, quantile) if latencies else None
                for name, quantile in (("p50", .5), ("p95", .95), ("p99", .99))}
-    times = [0] + [entry["elapsed_seconds"] for entry in samples] + [elapsed]
+    times = sorted([0, elapsed] + [entry["elapsed_seconds"] for entry in samples])
     max_gap = max(b - a for a, b in zip(times, times[1:]))
     failures = []
     if missing or unexpected or duplicates:
