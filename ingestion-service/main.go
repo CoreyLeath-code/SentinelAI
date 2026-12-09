@@ -423,6 +423,16 @@ func main() {
 // runIngestion owns one process lifecycle. Tests invoke it serially because
 // the reference HTTP handlers use process-wide configuration and metrics.
 func runIngestion(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "irsa-identity-check" {
+		if len(args) != 2 {
+			return errors.New("usage: sentinel-ingestion irsa-identity-check EXPECTED_ROLE_ARN")
+		}
+		if err := runIRSAIdentityCheck(ctx, args[1]); err != nil {
+			return err
+		}
+		log.Print("EKS web identity STS assumed role verified")
+		return nil
+	}
 	if len(args) == 1 && args[0] == "tls-ready" {
 		return probeTLSReady(ingestionReadinessURL(), "/run/backend-ca/ca.crt", "ingestion-service")
 	}

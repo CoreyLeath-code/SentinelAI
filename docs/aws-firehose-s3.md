@@ -147,3 +147,13 @@ The follow-up checks all named planned resources against the disposable project 
 ## Live acceptance evidence bundle
 
 The rehearsal now requires a clean tracked source checkout and writes `delivery-evidence.json` in the protected work directory only after encrypted delivery, Terraform state cleanup and independent remote absence checks all succeed. It includes the source commit, hashes of Terraform files, scope, timestamp and bounded synthetic delivery counts, without the account ID, credentials or Terraform state. Retain and review this evidence with the authorized operator's approval; a JSON file is not an independent attestation and cannot establish a live run by itself. The record explicitly sets `eks_identity_verified` to false. A separate approved EKS workload identity rehearsal must verify the actual worker service account, injected identity, STS assumed-role ARN, private connectivity and scoped delivery; do not mark Phase 5 complete from this disposable direct-PUT test alone. No live AWS command is added to ordinary CI.
+
+## Explicit EKS runtime identity probe
+
+After deploying the reviewed immutable ingestion image to an authorized sandbox EKS cluster, an operator with narrowly scoped pod exec permission can verify the injected web identity without creating resources or writing telemetry:
+
+```bash
+kubectl --context APPROVED_CONTEXT -n APPROVED_NAMESPACE exec deployment/sentinel-outbox-worker -c worker -- /app/sentinel-ingestion irsa-identity-check EXPECTED_IAM_ROLE_ARN
+```
+
+Confirm the context, namespace, deployment image digest and expected role from the reviewed Terraform output first. The command rejects missing EKS token injection, alternate static/container credentials and mismatched role configuration; it explicitly uses the injected web identity provider to assume the expected role and calls STS GetCallerIdentity with a bounded deadline. It validates the returned account and assumed-role ARN. It never prints tokens, credentials or AWS error bodies. A successful exit is evidence of the tested workload's STS identity only, not proof of Firehose publishing, private endpoint isolation or cloud cleanup. Collect the result, exact image digest and separately authorized delivery evidence in the operator acceptance record. Ordinary CI uses mocked identity responses; it does not execute STS or create AWS resources.
