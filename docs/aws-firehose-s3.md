@@ -111,7 +111,7 @@ terraform test -test-directory=tests
 
 The security contracts check public-access blocks, bucket ownership, versioning, SSE-S3, direct-PUT Firehose encryption, TLS-only S3 requests, scoped delivery and producer permissions, service trust and lifecycle limits. They also reject invalid project names and retention settings. The default bucket cannot be force-destroyed; an operator can explicitly opt in for a disposable deployment, never for production data. The Firehose role retains the AWS-documented bucket metadata and delivery actions, including GetObject scoped to the delivery prefixes, and trusts only the Firehose service principal. See [AWS Firehose access controls](https://docs.aws.amazon.com/firehose/latest/dev/controlling-access.html). A mocked Terraform apply is not a live IAM evaluation or delivery test. Review the real plan, existing bucket-policy ownership and retention changes before applying to an existing deployment. These settings do not replace account-level controls, a verified workload identity, customer-managed KMS policy where required, or a live encrypted delivery and cleanup rehearsal.
 
-The producer policy is still intentionally separate from the workload role. Attach it only to a dedicated, reviewed identity with no unrelated grants; exact EKS OIDC trust and a bounded opt-in live smoke test are subsequent milestones. Ordinary CI has no AWS credential requirement and does not provision billable resources.
+The producer policy remains separate from the workload role. Attach it only to a dedicated, reviewed identity with no unrelated grants; the optional EKS worker role below supplies scoped OIDC trust. A real STS assumption and delivery exercise are still required. Ordinary CI has no AWS credential requirement and does not provision billable resources.
 
 
 ## Optional EKS outbox worker identity
@@ -121,3 +121,50 @@ For an existing commercial AWS EKS cluster with an IAM OIDC provider in the same
 After separately provisioning the database worker role, verified TLS connection secret and CA secret, render the optional helm/sentinel-outbox chart using the outbox_irsa_role_arn Terraform output, immutable ingestion image digest, region and stream name. Provide approved host-only database and private STS/Firehose endpoint CIDRs, and ensure private endpoint DNS resolves correctly. The chart uses a dedicated annotated ServiceAccount, one restricted worker Deployment and a deny-ingress NetworkPolicy allowing only DNS, PostgreSQL and HTTPS to explicit endpoints. It disables metadata credential lookup and does not inject AWS access keys. The EKS IRSA admission webhook must inject the projected web identity token and role environment; verify this in the real cluster. Install separately from the core chart; capture remains disabled in the default core deployment. Do not enable capture until the worker and destination have been validated. Keep namespace creation/label permissions restricted.
 
 The offline contracts validate the role trust and rendered worker configuration; they do not prove successful STS assumption, private endpoint connectivity or actual Firehose delivery. No AWS resources are created by ordinary CI. Live opt-in delivery, cleanup verification and measured performance remain separate acceptance gates.
+
+
+## Opt-in disposable AWS delivery drill
+
+**Not executed by normal CI.** Use a dedicated non-production AWS account,
+short-lived authorized credentials and an approved budget. The operator
+must first review the Terraform resources and account-level cost controls;
+the harness bounds workload and time, not the AWS invoice. It provisions
+a unique copy of the telemetry stack (including ECR and IAM resources),
+sends exactly one synthetic NDJSON record, and attempts destruction even
+if delivery fails. Never point it at an existing stack or production account.
+
+Prerequisites: Python 3.10+, AWS CLI v2, Terraform 1.7+, configured AWS
+credentials, permission to provision and destroy the reference stack and
+inspect its delivery objects, and access to the public provider registry.
+
+From the repository root:
+
+```bash
+python3 -m unittest scripts.test_firehose_live_smoke
+python3 scripts/firehose_live_smoke.py --account YOUR_SANDBOX_ACCOUNT_ID --region us-east-1 --allow-billable-sandbox
+```
+
+The harness checks the account before provisioning and cleanup, uses a fresh
+local state directory and random resource names, rejects non-create changes
+in the initial plan, checks Firehose encryption and waits up to approximately
+eight minutes (plus bounded CLI calls) for the exact marker in a GZIP S3
+object with AES256 server-side encryption. It uses no customer data. Terraform
+operations have separate time limits; cleanup runs in a finally block and
+checks empty managed state, stream absence and bucket absence. An unexpected
+AWS response or missing evidence fails the drill. It does not test IRSA
+assumption, the Go application's full outbox path or sustained throughput.
+
+**Recovery:** record the printed recovery directory. If cleanup fails, is
+interrupted, or credentials expire, restore the same approved account identity,
+enter that directory and run `terraform plan -destroy` followed by a reviewed
+`terraform destroy`. Never delete the local state or switch accounts until
+cleanup is verified. Inspect the account inventory for the unique
+sentinel-smoke prefix (including ECR, IAM and CloudWatch), since empty local
+state alone cannot prove that no orphan was created. SIGKILL, machine loss
+and partial provider failures can bypass automated cleanup; use an independent
+sandbox resource and billing review. Do not share state or credentials.
+
+Record the tested commit, region, date, approved budget, marker/encryption
+result, cleanup result and independent inventory review in the release
+evidence. Until an authorized operator executes and verifies this drill,
+the Phase 5 live cloud gate remains open.
