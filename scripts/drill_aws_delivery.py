@@ -2,6 +2,7 @@
 import argparse
 import base64
 import gzip
+import hashlib
 import json
 import os
 import re
@@ -10,6 +11,7 @@ import subprocess
 import time
 import uuid
 from pathlib import Path
+from datetime import datetime, timezone
 
 ROOT = Path(__file__).resolve().parents[1]
 REGION = "us-east-1"
@@ -101,7 +103,7 @@ def delivery(directory, account, project, call=aws, clock=time.monotonic, sleep=
             require(count >= 1, "record not delivered")
             print(json.dumps({"result": "delivered", "synthetic_records": count,
                               "encrypted": True, "objects": len(objects)}), flush=True)
-            return
+            return {"synthetic_records": count, "encrypted": True, "objects": len(objects)}
         sleep(10)
     raise RuntimeError("delivery polling deadline exceeded")
 
@@ -202,7 +204,7 @@ def lifecycle(directory, account, project, run=command, smoke=delivery,
     identity(directory, account)
     try:
         run(["terraform", "apply", "-input=false", "smoke.plan"], directory, 600)
-        smoke(directory, account, project)
+        result = smoke(directory, account, project)
     finally:
         print("Cleaning up the disposable Terraform stack", flush=True)
         try:
@@ -217,6 +219,34 @@ def lifecycle(directory, account, project, run=command, smoke=delivery,
             print(f"CLEANUP FAILED: retain and review state in {directory}", flush=True)
             raise
 
+    return result
+
+
+def write_evidence(directory, project, source_sha, delivery_result):
+    """Write only verified completion evidence, never state or credentials."""
+    require(re.fullmatch(r"[a-f0-9]{40}", source_sha), "invalid source commit")
+    require(isinstance(delivery_result, dict), "missing delivery evidence")
+    require(delivery_result.get("encrypted") is True, "missing encrypted delivery")
+    for key in ("synthetic_records", "objects"):
+        value = delivery_result.get(key)
+        require(type(value) is int and value > 0, "invalid delivery count")
+    require(delivery_result["objects"] <= 10, "unexpected object count")
+    evidence = {
+        "schema_version": 1, "scope": "disposable-firehose-s3",
+        "source_commit": source_sha, "region": REGION, "project": project,
+        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "delivery": {key: delivery_result[key] for key in ("synthetic_records", "encrypted", "objects")},
+        "cleanup": {"terraform_state_empty": True, "remote_absence_verified": True},
+        "terraform_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+                             for p in sorted(directory.glob("*.tf"))},
+        "eks_identity_verified": False,
+    }
+    require(bool(evidence["terraform_sha256"]), "missing Terraform source evidence")
+    with (directory / "delivery-evidence.json").open("x", encoding="utf-8") as handle:
+        json.dump(evidence, handle, indent=2)
+        handle.write("\n")
+    return evidence
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -229,6 +259,9 @@ def main():
     require(not args.work_directory.exists(), "work directory must be new")
     require(not os.environ.get("TF_DATA_DIR"), "external TF_DATA_DIR is not allowed")
     require(not os.environ.get("TF_WORKSPACE"), "external TF_WORKSPACE is not allowed")
+    source_sha = command(["git", "rev-parse", "HEAD"], ROOT, 10).strip()
+    require(not command(["git", "status", "--porcelain", "--untracked-files=no"], ROOT, 10).strip(),
+            "tracked source must be clean before live rehearsal")
     identity = aws(ROOT, "sts", "get-caller-identity")
     require(identity["Account"] == args.account, "AWS account mismatch")
     project = "sentinel-smoke-" + uuid.uuid4().hex[:12]
@@ -241,7 +274,8 @@ def main():
     if lock.is_file():
         shutil.copyfile(lock, directory / lock.name)
     print(f"Disposable project: {project}; recovery state: {directory}", flush=True)
-    lifecycle(directory, args.account, project)
+    result = lifecycle(directory, args.account, project)
+    write_evidence(directory, project, source_sha, result)
 
 
 if __name__ == "__main__":

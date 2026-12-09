@@ -158,6 +158,28 @@ class DeliveryDrillTests(unittest.TestCase):
         self.assertEqual(run.call_count, 4)
         remote.assert_not_called()
 
+    def test_evidence_is_scoped_and_cannot_overwrite(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "main.tf").write_text("test fixture")
+            result = {"synthetic_records": 1, "encrypted": True, "objects": 1}
+            record = drill.write_evidence(root, PROJECT, "a" * 40, result)
+            self.assertFalse(record["eks_identity_verified"])
+            self.assertTrue(record["cleanup"]["remote_absence_verified"])
+            self.assertNotIn(ACCOUNT, (root / "delivery-evidence.json").read_text())
+            self.assertEqual(len(record["terraform_sha256"]["main.tf"]), 64)
+            with self.assertRaises(FileExistsError):
+                drill.write_evidence(root, PROJECT, "a" * 40, result)
+
+    def test_invalid_delivery_evidence_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for result in (None, {"encrypted": False},
+                           {"encrypted": True, "synthetic_records": True, "objects": 1}):
+                with self.subTest(result=result), self.assertRaises(RuntimeError):
+                    drill.write_evidence(root, PROJECT, "a" * 40, result)
+            self.assertFalse((root / "delivery-evidence.json").exists())
+
     def test_reject_non_disposable_project(self):
         run = Mock()
         with self.assertRaisesRegex(RuntimeError, "invalid disposable project"):
