@@ -129,6 +129,12 @@ except urllib.error.URLError as exc:
     assert isinstance(exc.reason, ssl.SSLError), exc
 print("Backend rejected a peer without a client certificate")
 PY
+  # Ensure the earlier wrong-server-name test has recovered before testing client trust.
+  for attempt in $(seq 1 15); do
+    if curl --fail --silent --cacert "$ca" --user "operator:$password" "$edge/_stcore/health"; then break; fi
+    test "$attempt" -lt 15
+    sleep 1
+  done
   config=nginx/dashboard-gateway-backend-mtls.conf
   cp "$config" "$RUNNER_TEMP/dashboard-mtls.original"
   sed -e 's@/run/dashboard-client/tls.crt@/run/dashboard-client/untrusted.crt@' \
