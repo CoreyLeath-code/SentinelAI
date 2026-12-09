@@ -1,10 +1,12 @@
 """Release bundle verification with disposable synthetic artifacts."""
+import gzip
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.verify_release_bundle import REQUIRED, SERVICES, sha256, verify_bundle
+from scripts.verify_release_bundle import REQUIRED, SERVICES, sha256, verify_bundle, verify_source_archive
 
 TAG = "v0.2.0"
 COMMIT = "a" * 40
@@ -55,6 +57,29 @@ class ReleaseBundleTests(unittest.TestCase):
         (self.root / f"sentinelai-{TAG}.tar.gz").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "source archive checksum"):
             self.verify()
+
+    def test_source_archive_matches_exact_commit(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+
+        def git(*args):
+            return subprocess.check_output(["git", "-C", str(repo), *args])
+
+        git("init", "-q")
+        git("config", "user.email", "fixture@example.invalid")
+        git("config", "user.name", "Fixture")
+        (repo / "source.txt").write_text("reviewed source")
+        git("add", "source.txt")
+        git("commit", "-qm", "fixture")
+        commit = git("rev-parse", "HEAD").decode().strip()
+        data = git("archive", "--format=tar", f"--prefix=sentinelai-{TAG}/", commit)
+        archive = self.root / "test.tar.gz"
+        archive.write_bytes(gzip.compress(data))
+        self.assertTrue(verify_source_archive(archive, TAG, commit, repo))
+        for altered in (data[:-1], data + b"x", b"x" + data[1:]):
+            archive.write_bytes(gzip.compress(altered))
+            with self.assertRaises(ValueError):
+                verify_source_archive(archive, TAG, commit, repo)
 
     def test_missing_manifest(self):
         (self.evidence / "drift-engine.json").unlink()
