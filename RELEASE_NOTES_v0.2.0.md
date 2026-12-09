@@ -21,7 +21,7 @@ The [full-duration CI soak](https://github.com/CoreyLeath-code/SentinelAI/action
 
 ## Unresolved acceptance
 
-The latest verified [image scan baseline](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48344868652) contains 144 HIGH image-level findings and zero CRITICAL findings across the four reference application images. Counts are per-image findings, not distinct CVE counts. No exceptions are granted. Live AWS/EKS delivery and cleanup evidence, exact-source workflow success, final candidate and published image smoke, and the release evidence record are required before publication. Supporting infrastructure images and deployment-specific privacy, availability and capacity are separate acceptance concerns.
+The latest verified [image scan baseline](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48386373300) contains 141 HIGH image-level findings and zero CRITICAL findings across the four reference application images. Counts are per-image findings, not distinct CVE counts. No exceptions are granted. Live AWS/EKS delivery and cleanup evidence, exact-source workflow success, final candidate and published image smoke, and the release evidence record are required before publication. Supporting infrastructure images and deployment-specific privacy, availability and capacity are separate acceptance concerns.
 
 ## Release artifacts and rollback
 
