@@ -13,7 +13,7 @@ jobs:
     outputs:
       languages: ${{ steps.lang.outputs.languages }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
       - id: lang
         shell: bash
         run: |
@@ -36,10 +36,10 @@ jobs:
         language: ${{ fromJSON(needs.detect.outputs.languages) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: github/codeql-action/init@v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
+      - uses: github/codeql-action/init@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3, verified CI resolution
         with:
           languages: ${{ matrix.language }}
           build-mode: none
 
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@bd1677e6543e453c6fa94c1e3b3227af5a7d69d6 # v3, verified CI resolution
