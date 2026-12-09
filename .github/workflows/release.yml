@@ -10,6 +10,7 @@ on:
       - "CHANGELOG.md"
       - "RELEASE_NOTES_*.md"
       - "scripts/*release_candidate.sh"
+      - "scripts/smoke_release_images.sh"
       - "scripts/check_release_readiness.py"
       - "PRODUCTION_ROADMAP.md"
       - "tests/test_release_candidate.py"
@@ -129,10 +130,28 @@ jobs:
           RELEASE_ENFORCE: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: bash scripts/verify_release_candidate.sh "${{ matrix.service }}" release-candidate
 
+  smoke-candidate:
+    name: Exact four-image candidate smoke
+    needs: verify-candidate
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: candidate-*-${{ github.sha }}
+          path: candidates
+      - name: Start transferred images without rebuilding
+        env:
+          RELEASE_ENFORCE: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: bash scripts/smoke_release_images.sh candidate candidates
+
   publish-container:
     name: Promote exact GHCR image (${{ matrix.service }})
     if: startsWith(github.ref, 'refs/tags/')
-    needs: verify-candidate
+    needs: smoke-candidate
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -164,10 +183,36 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  smoke-published:
+    name: Digest-pinned published stack smoke
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: publish-container
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: release-evidence-*-${{ github.sha }}
+          path: release-evidence
+          merge-multiple: true
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Smoke immutable registry digests without rebuilding
+        run: bash scripts/smoke_release_images.sh registry release-evidence
+
   release:
     name: Publish GitHub Release after verified image promotion
     if: startsWith(github.ref, 'refs/tags/')
-    needs: publish-container
+    needs: smoke-published
     runs-on: ubuntu-latest
     permissions:
       contents: write
