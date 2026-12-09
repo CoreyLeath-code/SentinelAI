@@ -15,16 +15,6 @@ on:
       - ".github/workflows/aws-telemetry.yml"
   push:
     branches: [main]
-    paths:
-      - "ingestion-service/**"
-      - "terraform/**"
-      - "scripts/drill_aws_delivery.py"
-      - "tests/test_aws_delivery_drill.py"
-      - "docker/initdb/**"
-      - "docker/roles/**"
-      - "monitoring/**"
-      - "docker-compose.yml"
-      - ".github/workflows/aws-telemetry.yml"
 
 permissions:
   contents: read

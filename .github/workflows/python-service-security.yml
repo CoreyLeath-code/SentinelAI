@@ -3,11 +3,6 @@ name: Python Service Dependency Security
 on:
   push:
     branches: [main]
-    paths:
-      - "llm-guard/**"
-      - "drift-engine/**"
-      - "streamlit-dashboard/**"
-      - ".github/workflows/python-service-security.yml"
   pull_request:
     branches: [main]
     paths:
