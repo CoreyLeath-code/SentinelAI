@@ -56,11 +56,14 @@ def check_all(repository, sha, fetch=fetch_runs):
     if not re.fullmatch(r"[a-f0-9]{40}", sha):
         raise ValueError("invalid source SHA")
     evidence = {}
+    blockers = []
     for workflow in REQUIRED:
         try:
             evidence[workflow] = select_success(fetch(repository, workflow, sha), sha, repository)
         except (ValueError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
-            raise ValueError(f"release blocked by {workflow}: {type(exc).__name__}") from exc
+            blockers.append(f"release blocked by {workflow}: {type(exc).__name__}")
+    if blockers:
+        raise ValueError("\n".join(blockers))
     return {"repository": repository, "source_commit": sha, "workflows": evidence}
 
 
