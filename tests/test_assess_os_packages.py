@@ -44,3 +44,16 @@ def test_exact_version_and_architecture_ambiguity():
 def test_invalid_inventory_rejected():
     with pytest.raises(ValueError):
         parse_inventory("--bad\t1\tno\tno\toptional\tinstalled\n")
+
+
+def test_advisory_and_fix_attribution():
+    payload = report(("libfoo", "2"))
+    item = payload["Results"][0]["Vulnerabilities"][0]
+    payload["Results"][0]["Vulnerabilities"].append(
+        dict(item, VulnerabilityID="CVE-OTHER", FixedVersion="3")
+    )
+    inventory = parse_inventory("libfoo\t2\tno\tno\toptional\tinstalled\n")
+    row = candidates(payload, inventory)[0]
+    assert row["advisories"] == ["CVE-OTHER", "CVE-TEST"]
+    assert row["reported_fixed_versions"] == ["3"]
+    assert row["unfixed_findings"] == 1

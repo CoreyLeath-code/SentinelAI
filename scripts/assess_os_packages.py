@@ -29,14 +29,21 @@ def parse_inventory(text):
 
 def candidates(report, inventory):
     result = []
-    for package, version in sorted({(row[2], row[3]) for row in findings(report)}):
+    issues = findings(report)
+    for package, version in sorted({(row[2], row[3]) for row in issues}):
+        advisories = [row for row in issues if (row[2], row[3]) == (package, version)]
+        detail = {
+            "advisories": sorted({row[1] for row in advisories}),
+            "reported_fixed_versions": sorted({row[4] for row in advisories if row[4] != "unavailable"}),
+            "unfixed_findings": sum(row[4] == "unavailable" for row in advisories),
+        }
         matches = [
             name for name, info in inventory.items()
             if (name == package or name.split(":")[0] == package) and info["version"] == version
         ]
         if len(matches) != 1:
             result.append({"package": package, "version": version,
-                           "status": "unmatched_or_ambiguous"})
+                           "status": "unmatched_or_ambiguous", **detail})
             continue
         name = matches[0]
         info = inventory[name]
@@ -45,7 +52,7 @@ def candidates(report, inventory):
             info["priority"] in {"required", "important"},
         ))
         result.append({"package": package, "version": version, "binary": name,
-                       **info, "status": "protected" if blocked else "simulation_only"})
+                       **info, **detail, "status": "protected" if blocked else "simulation_only"})
     return result
 
 
@@ -73,7 +80,8 @@ def main():
     inventory = parse_inventory(inventory_result.stdout)
     if not inventory:
         raise ValueError("empty installed Debian inventory")
-    assessment = candidates(json.loads(args.report.read_text()), inventory)
+    report = json.loads(args.report.read_text())
+    assessment = candidates(report, inventory)
     for item in assessment:
         if item["status"] != "simulation_only":
             continue
@@ -89,6 +97,8 @@ def main():
         ]
     payload = {
         "diagnostic_only": True,
+        "findings_with_reported_fix": sum(row[4] != "unavailable" for row in findings(report)),
+        "findings_without_reported_fix": sum(row[4] == "unavailable" for row in findings(report)),
         "installed_packages": inventory,
         "assessment": assessment,
     }
