@@ -1,0 +1,15 @@
+# Append to the reviewed Compose profile; generated credentials stay outside Git.
+services:
+  prometheus:
+    ports: !reset []
+    command: !override
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=35d"
+      - "--storage.tsdb.retention.size=${PROMETHEUS_RETENTION_SIZE:-10GB}"
+      - "--web.config.file=/run/monitoring-private/web.yml"
+    volumes:
+      - ./monitoring/private/prometheus:/run/monitoring-private:ro
+  grafana:
+    volumes:
+      - ./monitoring/private/grafana/prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
