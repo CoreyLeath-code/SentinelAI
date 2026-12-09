@@ -93,3 +93,16 @@ func TestIngestionRejectsInvalidTLSBeforeWarehouseStartup(t *testing.T) {
 		t.Fatal("missing TLS configuration did not fail closed", err)
 	}
 }
+
+func TestIngestionReadinessUsesListenerPort(t *testing.T) {
+	for _, port := range []string{"", "8443"} {
+		t.Setenv("PORT", port)
+		expected := port
+		if expected == "" {
+			expected = "8080"
+		}
+		if got := ingestionReadinessURL(); got != "https://127.0.0.1:"+expected+"/ready" {
+			t.Fatal("readiness port does not match listener", got)
+		}
+	}
+}
