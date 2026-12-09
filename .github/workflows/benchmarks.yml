@@ -81,6 +81,10 @@ jobs:
       - name: Measure and validate native CLI concurrency
         run: |
           python benchmarks/run_native_benchmark.py --binary "${RUNNER_TEMP}/sentinel-drift" --output native-benchmark-results.json
+      - name: Verify versioned performance gate contracts
+        run: python -m unittest discover -s benchmarks -p test_performance_gate.py
+      - name: Enforce native regression budgets
+        run: python benchmarks/check_performance.py native native-benchmark-results.json
       - name: Upload measured native evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -127,6 +131,8 @@ jobs:
           exit 1
       - name: Measure baseline, stress, recovery and exact warehouse persistence
         run: python benchmarks/run_ingestion_load.py --disposable-local-stack --output ingestion-load-results.json
+      - name: Enforce HTTP regression budgets
+        run: python benchmarks/check_performance.py http ingestion-load-results.json
       - name: Capture startup and benchmark diagnostics on failure
         if: failure()
         run: |
@@ -197,6 +203,8 @@ jobs:
           args=()
           if [ "$FULL_SOAK" = "true" ]; then args+=(--full); fi
           python benchmarks/run_ingestion_soak.py --disposable-local-stack "${args[@]}" --output ingestion-soak-results.json --samples ingestion-soak-samples.jsonl
+      - name: Enforce soak regression budgets
+        run: python benchmarks/check_performance.py soak ingestion-soak-results.json
       - name: Capture startup and soak diagnostics on failure
         if: failure()
         run: |
