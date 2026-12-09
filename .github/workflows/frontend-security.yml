@@ -26,7 +26,7 @@ jobs:
       NEXT_TELEMETRY_DISABLED: "1"
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
