@@ -198,7 +198,7 @@ jobs:
         run: python -m unittest discover -s benchmarks -p test_ingestion_soak.py
       - name: Run isolated soak
         env:
-          FULL_SOAK: ${{ inputs.full_soak }}
+          FULL_SOAK: ${{ inputs.full_soak == true || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'validation/full-soak-phase6') }}
         run: |
           args=()
           if [ "$FULL_SOAK" = "true" ]; then args+=(--full); fi
