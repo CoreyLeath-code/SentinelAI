@@ -68,4 +68,57 @@ for profile in ("default", "alternate"):
                       "high": sum(x[0] == "HIGH" for x in issues),
                       "critical": sum(x[0] == "CRITICAL" for x in issues)}))
 PY
+# Evaluate the sole package whose removal simulation succeeded in PR #176.
+# Use the already built local default image; never change a service Dockerfile.
+dir="comparison/ncurses-removal"
+mkdir -p "$dir"
+tag="sentinelai-base-comparison:ncurses-removal"
+docker build --network none --pull=false -t "$tag" -f - . <<'DOCKERFILE'
+FROM sentinelai-base-comparison:default
+USER 0:0
+RUN set -eu; \
+    apt-get -s remove libncursesw6 > /tmp/removal-plan; \
+    test "$(awk '/^Remv / {print $2}' /tmp/removal-plan)" = libncursesw6; \
+    apt-get -y --no-auto-remove remove libncursesw6; \
+    rm -f /tmp/removal-plan; \
+    test "$(dpkg-query -W -f='${db:Status-Status}' libncursesw6 2>/dev/null || true)" != installed
+USER 10001:10001
+DOCKERFILE
+docker image inspect "$tag" --format '{{.Id}}' > "$dir/image-id.txt"
+docker run --rm --network none --entrypoint dpkg-query "$tag" -W > "$dir/os-packages.txt"
+# Check the actual installed-package delta, not just the solver's predicted removals.
+python3 - <<'PY'
+from pathlib import Path
+def inventory(path):
+    return dict(line.split("\t", 1) for line in Path(path).read_text().splitlines())
+before = inventory("comparison/default/os-packages.txt")
+after = inventory("comparison/ncurses-removal/os-packages.txt")
+removed = set(before) - set(after)
+assert len(removed) == 1 and next(iter(removed)).split(":")[0] == "libncursesw6", removed
+assert all(before.get(name) == version for name, version in after.items())
+PY
+# A broken standard-library module is evidence against promotion, not a reason to hide it.
+if docker run --rm --network none --entrypoint python "$tag" -c 'import curses, sqlite3, ssl, ctypes' > "$dir/stdlib-probe.txt" 2>&1; then
+  echo passed > "$dir/stdlib-status.txt"
+else
+  echo rejected > "$dir/stdlib-status.txt"
+fi
+case "$service" in
+  drift-engine) probe='import fastapi, uvicorn, psycopg2, server; import subprocess; subprocess.run(["/app/drift_engine"], input="", text=True, capture_output=True, timeout=10)' ;;
+  llm-guard) probe='import fastapi, uvicorn, requests, psycopg2, app' ;;
+  streamlit-dashboard) probe='import streamlit, pandas, psycopg2, requests' ;;
+esac
+if docker run --rm --network none --entrypoint python "$tag" -c "$probe" > "$dir/application-probe.txt" 2>&1; then
+  echo passed > "$dir/application-status.txt"
+else
+  echo rejected > "$dir/application-status.txt"
+fi
+docker save "$tag" -o "$cache/image.tar"
+docker run --rm --pull=never "${scanner_user[@]}" -v "$cache:/cache" -v "$cache/image.tar:/image.tar:ro" \
+  -v "$PWD/$dir:/scan" "$scanner" --cache-dir /cache image --input /image.tar --skip-db-update --scanners vuln \
+  --severity HIGH,CRITICAL --list-all-pkgs --format json --output /scan/vulnerabilities.json --exit-code 0
+python3 scripts/check_image_vulnerabilities.py "$dir/vulnerabilities.json" | tee "$dir/findings.jsonl"
+rm -f "$cache/image.tar"
+echo "Candidate stdlib: $(cat "$dir/stdlib-status.txt"); application: $(cat "$dir/application-status.txt")"
+
 echo "Diagnostic comparison only; retain the existing pinned release base until review."
