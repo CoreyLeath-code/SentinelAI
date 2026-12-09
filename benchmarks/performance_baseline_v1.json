@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "profile": {
+    "platform_prefix": "Linux-",
+    "architecture": "x86_64",
+    "logical_cpus": 4,
+    "python_prefix": "3.11."
+  },
+  "evidence": {
+    "native": "https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48193847732/job/147928337766",
+    "http": "https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48195703045/job/147934788752",
+    "soak": "https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48196822994/job/147938681949"
+  },
+  "native": [
+    {
+      "bins": 32,
+      "concurrency": 1,
+      "ops": 659.76,
+      "p95": 1.61
+    },
+    {
+      "bins": 32,
+      "concurrency": 4,
+      "ops": 1338.3,
+      "p95": 4.27
+    },
+    {
+      "bins": 32,
+      "concurrency": 16,
+      "ops": 1263.27,
+      "p95": 19.36
+    },
+    {
+      "bins": 4096,
+      "concurrency": 1,
+      "ops": 381.83,
+      "p95": 2.92
+    },
+    {
+      "bins": 4096,
+      "concurrency": 4,
+      "ops": 836.14,
+      "p95": 6.11
+    },
+    {
+      "bins": 4096,
+      "concurrency": 16,
+      "ops": 876.02,
+      "p95": 28.61
+    }
+  ],
+  "native_limits": {
+    "minimum_throughput_fraction": 0.4,
+    "maximum_p95_multiplier": 4
+  },
+  "http_limits": {
+    "minimum_paced_accepted_rps": 35,
+    "maximum_paced_p95_ms": 50,
+    "maximum_stress_p95_ms": 200
+  },
+  "short_soak_limits": {
+    "minimum_accepted_rps": 39,
+    "maximum_p95_ms": 50,
+    "maximum_failure_fraction": 0.01,
+    "maximum_sample_gap_seconds": 15
+  },
+  "full_soak_limits": {
+    "minimum_accepted_rps": 99.8,
+    "maximum_p95_ms": 200,
+    "maximum_failure_fraction_exclusive": 0.001,
+    "maximum_sample_gap_seconds": 15
+  }
+}
