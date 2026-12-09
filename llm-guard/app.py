@@ -32,7 +32,7 @@ from starlette.responses import JSONResponse, Response
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="SentinelAI LLM Guard", version="1.1.0")
+app = FastAPI(title="SentinelAI LLM Guard", version="1.1.0", docs_url=None, redoc_url=None, openapi_url=None)
 MAX_BODY_BYTES = 128 * 1024
 MAX_UPSTREAM_BYTES = 64 * 1024
 MAX_UPSTREAM_SECONDS = 30
