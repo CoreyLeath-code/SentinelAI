@@ -123,6 +123,43 @@ jobs:
         if: always()
         run: docker compose down --volumes
 
+  ingestion-unit-coverage:
+    name: Go ingestion unit statement coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: "1.26.10"
+          cache-dependency-path: ingestion-service/go.sum
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Verify coverage accounting
+        run: python -m unittest discover -s benchmarks -p test_go_coverage.py
+      - name: Run isolated Go unit tests with race and coverage instrumentation
+        working-directory: ingestion-service
+        env:
+          FIREHOSE_ENABLED: "false"
+        run: go test -race -count=1 -covermode=atomic -coverprofile=unit-coverage.out ./...
+      - name: Report service coverage and enforce authentication coverage
+        run: |
+          go tool cover -func=ingestion-service/unit-coverage.out | tee go-coverage-functions.txt
+          python benchmarks/check_go_coverage.py --profile ingestion-service/unit-coverage.out --output go-coverage-summary.json
+      - name: Upload Go coverage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinelai-go-unit-coverage
+          path: |
+            ingestion-service/unit-coverage.out
+            go-coverage-functions.txt
+            go-coverage-summary.json
+          if-no-files-found: error
+
   drift-contract:
     name: Native and HTTP drift contract
     runs-on: ubuntu-latest
@@ -685,8 +722,23 @@ jobs:
           docker compose exec -T -e INCIDENT_OPERATOR_DB_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_operator.sql
           docker compose exec -T -e INCIDENT_NOTIFICATION_WORKER_PASSWORD -e INCIDENT_NOTIFICATION_RECEIVER_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_notifications.sql
           docker compose exec -T -e INCIDENT_NOTIFICATION_WORKER_PASSWORD -e INCIDENT_NOTIFICATION_RECEIVER_PASSWORD postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 < docker/roles/incident_notifications.sql
-      - name: Verify versioned drift persistence and immutable baseline contract
-        run: python drift-engine/test_persistence.py
+      - name: Install coverage instrumentation
+        run: python -m pip install coverage==7.13.1
+      - name: Verify stateless and persisted drift API with source coverage
+        run: |
+          python -m coverage run --include="*/drift-engine/server.py" drift-engine/test_contract.py -v
+          python -m coverage run --append --include="*/drift-engine/server.py" drift-engine/test_persistence.py
+      - name: Enforce 80 percent drift API line coverage
+        run: |
+          python -m coverage json -o drift-api-coverage.json
+          python -m coverage report --show-missing --fail-under=80
+      - name: Upload drift API coverage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinelai-drift-api-coverage
+          path: drift-api-coverage.json
+          if-no-files-found: error
       - name: Verify automated incident correlation and severity contract
         run: python drift-engine/test_incidents.py
       - name: Verify authorized incident lifecycle and transactional audit
