@@ -117,6 +117,9 @@ jobs:
           sudo chown "$(id -u):$(id -g)" scan/setuptools-metadata.json
           echo "Merged filesystem scan (diagnostic only):"
           python3 scripts/check_image_vulnerabilities.py scan/rootfs-vulnerabilities.json
+      - name: Assess Debian package dependencies without changing the image
+        if: matrix.service != 'ingestion-service'
+        run: python3 -m scripts.assess_os_packages sentinelai-audit:local scan/vulnerabilities.json scan/os-package-assessment.json
       - name: Evaluate vulnerability policy and print findings
         run: |
           if [ "${{ inputs.enforce }}" = true ]; then
