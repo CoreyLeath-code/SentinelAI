@@ -1,7 +1,7 @@
 """Contract tests for Go coverage profile parsing."""
 import unittest
 
-from check_go_coverage import summarize
+from check_go_coverage import INTEGRATION_FLOORS, integration_gate, summarize
 
 
 class GoCoverageTests(unittest.TestCase):
@@ -22,6 +22,16 @@ class GoCoverageTests(unittest.TestCase):
                         "mode: atomic\nother/auth.go:1.1,2.1 1 1\n"):
             with self.assertRaises(ValueError):
                 summarize(invalid)
+
+    def test_integration_regression_floors(self):
+        result = {"statement_coverage_percent": 65, "files": {
+            "sentinel/ingestion-service/" + name: {"statement_coverage_percent": floor}
+            for name, floor in INTEGRATION_FLOORS.items()
+        }}
+        self.assertEqual(integration_gate(result), [])
+        result["statement_coverage_percent"] = 64
+        result["files"].pop("sentinel/ingestion-service/outbox_worker.go")
+        self.assertEqual(len(integration_gate(result)), 2)
 
 
 if __name__ == "__main__":
