@@ -30,17 +30,20 @@ def parse_inventory(text):
 def candidates(report, inventory):
     result = []
     for package, version in sorted({(row[2], row[3]) for row in findings(report)}):
-        matches = [name for name, info in inventory.items()
-                   if (name == package or name.split(":")[0] == package)
-                   and info["version"] == version]
+        matches = [
+            name for name, info in inventory.items()
+            if (name == package or name.split(":")[0] == package) and info["version"] == version
+        ]
         if len(matches) != 1:
             result.append({"package": package, "version": version,
                            "status": "unmatched_or_ambiguous"})
             continue
         name = matches[0]
         info = inventory[name]
-        blocked = (info["essential"] or info["protected"]
-                   or info["priority"] in {"required", "important"})
+        blocked = any((
+            info["essential"], info["protected"],
+            info["priority"] in {"required", "important"},
+        ))
         result.append({"package": package, "version": version, "binary": name,
                        **info, "status": "protected" if blocked else "simulation_only"})
     return result
@@ -84,9 +87,12 @@ def main():
             line.split()[1] for line in simulation.stdout.splitlines()
             if line.startswith("Remv ") and len(line.split()) >= 2
         ]
-    args.output.write_text(json.dumps({"diagnostic_only": True,
-                                      "installed_packages": inventory,
-                                      "assessment": assessment}, indent=2) + "\n")
+    payload = {
+        "diagnostic_only": True,
+        "installed_packages": inventory,
+        "assessment": assessment,
+    }
+    args.output.write_text(json.dumps(payload, indent=2) + "\n")
     print(json.dumps({"packages_assessed": len(assessment),
                       "simulations": sum("returncode" in row for row in assessment),
                       "protected": sum(row["status"] == "protected" for row in assessment)}))
