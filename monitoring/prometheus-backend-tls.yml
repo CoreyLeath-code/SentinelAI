@@ -1,0 +1,39 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/outbox.rules.yml
+  - /etc/prometheus/incident-notification.rules.yml
+  - /etc/prometheus/service.rules.yml
+  - /etc/prometheus/slo.rules.yml
+
+scrape_configs:
+  - job_name: 'ingestion-service'
+    scheme: https
+    tls_config:
+      ca_file: /run/backend-ca/ca.crt
+      server_name: ingestion-service
+    static_configs:
+      - targets: ['ingestion-service:8080']
+
+  - job_name: 'ingestion-load-balancer'
+    static_configs:
+      - targets: ['nginx-prometheus-exporter:9113']
+
+  - job_name: 'drift-engine'
+    scheme: https
+    tls_config:
+      ca_file: /run/backend-ca/ca.crt
+      server_name: drift-engine
+    static_configs:
+      - targets: ['drift-engine:7070']
+
+  - job_name: 'llm-guard'
+    scheme: https
+    tls_config:
+      ca_file: /run/backend-ca/ca.crt
+      server_name: llm-guard
+    static_configs:
+      - targets: ['llm-guard:8000']
+
