@@ -507,6 +507,24 @@ jobs:
           docker compose -f docker-compose.yml -f docker-compose.api-tls.yml down --volumes
           rm -f nginx/api-tls/tls.key nginx/api-tls/tls.crt
 
+  ai-backend-tls:
+    name: Verified AI backend TLS contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      POSTGRES_PASSWORD: ci-only-local-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_BEARER_TOKEN: "ci-ingestion-only-token-000000000000"
+      DRIFT_BEARER_TOKEN: "ci-drift-only-token-000000000000000"
+      GUARD_BEARER_TOKEN: "ci-guard-only-token-000000000000000"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
+        with:
+          persist-credentials: false
+      - name: Verify backend TLS identity, rejection and monitoring
+        run: bash tests/verify_ai_backend_tls.sh
+
   postgres-tls:
     name: PostgreSQL verified TLS contract
     runs-on: ubuntu-latest
