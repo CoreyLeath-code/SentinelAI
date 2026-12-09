@@ -709,7 +709,7 @@ jobs:
   encrypted-segmented-network:
     name: Combined encrypted segmented deployment and dashboard mTLS contract
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       POSTGRES_PASSWORD: ci-only-local-admin-password
       DATABASE_URL: postgres://sentinel:ci-only-local-admin-password@postgres:5432/sentinel?sslmode=disable
@@ -787,6 +787,8 @@ jobs:
           done
           echo "::error::Private Prometheus scrape targets did not all become healthy"
           exit 1
+      - name: Verify maintenance-window credential rotation
+        run: bash tests/verify_credential_rotation.sh
       - name: Capture service status on failure
         if: failure()
         run: docker compose ps -a

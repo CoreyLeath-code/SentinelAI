@@ -25,3 +25,7 @@ The shared dashboard namespace exposes its HTTPS backend proxy on its network in
 ## Verified previous profile
 
 [PR #161](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48340548933/job/148433454687) passed the combined encrypted segmented contract, with 25/25 integration jobs and 5/5 benchmark jobs. [PR #162](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48342432262/job/148440277472) passed the standalone dashboard mTLS job; the integrated resilience job was still running at follow-up inspection. The new combined mTLS gate must pass before claiming integrated peer authorization.
+
+## Credential rotation rehearsal
+
+The combined mTLS job passed in [PR #165](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48344513217/job/148447777333). The follow-up extends that same profile with a synthetic maintenance-window rotation of three service bearer tokens and the dashboard Basic password. It replaces only the application API containers, restarts edge gateways, replaces the password file atomically, and checks retired and cross-service token denial, rejection without a new database row, successful replacement credentials, continued dashboard peer denial and preservation of the original committed event. CI for this extension is pending. This is not a zero-downtime rotation, client certificate revocation, database-password rotation or live operator acceptance. Never apply these disposable credentials to a deployment.
