@@ -24,12 +24,12 @@ class GoCoverageTests(unittest.TestCase):
                 summarize(invalid)
 
     def test_integration_regression_floors(self):
-        result = {"statement_coverage_percent": 65, "files": {
+        result = {"statement_coverage_percent": 74, "files": {
             "sentinel/ingestion-service/" + name: {"statement_coverage_percent": floor}
             for name, floor in INTEGRATION_FLOORS.items()
         }}
         self.assertEqual(integration_gate(result), [])
-        result["statement_coverage_percent"] = 64
+        result["statement_coverage_percent"] = 72.9
         result["files"].pop("sentinel/ingestion-service/outbox_worker.go")
         self.assertEqual(len(integration_gate(result)), 2)
 

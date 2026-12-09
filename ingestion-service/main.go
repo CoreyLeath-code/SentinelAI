@@ -412,58 +412,63 @@ func logHandler(w http.ResponseWriter, r *http.Request) {
 // ---------------------------------------------------------------------------
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "outbox-discard" {
-		if len(os.Args) != 4 || os.Args[3] != "--confirm" {
-			log.Fatal("usage: sentinel-ingestion outbox-discard EVENT_ID --confirm")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := runIngestion(ctx, os.Args[1:]); err != nil {
+		stop()
+		log.Fatal(err)
+	}
+}
+
+// runIngestion owns one process lifecycle. Tests invoke it serially because
+// the reference HTTP handlers use process-wide configuration and metrics.
+func runIngestion(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "outbox-discard" {
+		if len(args) != 3 || args[2] != "--confirm" {
+			return errors.New("usage: sentinel-ingestion outbox-discard EVENT_ID --confirm")
 		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		if err := runOutboxDiscard(ctx, os.Args[2]); err != nil {
-			log.Fatal("outbox discard failed; verify age, event state and operator configuration")
+		if err := runOutboxDiscard(ctx, args[1]); err != nil {
+			return errors.New("outbox discard failed; verify age, event state and operator configuration")
 		}
 		log.Print("expired dead letter discarded; primary event preserved")
-		return
+		return nil
 	}
-	if len(os.Args) > 1 && os.Args[1] == "outbox-replay" {
-		if len(os.Args) != 3 {
-			log.Fatal("usage: sentinel-ingestion outbox-replay EVENT_ID")
+	if len(args) > 0 && args[0] == "outbox-replay" {
+		if len(args) != 2 {
+			return errors.New("usage: sentinel-ingestion outbox-replay EVENT_ID")
 		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
-		if err := runOutboxReplay(ctx, os.Args[2]); err != nil {
-			log.Fatal("outbox replay failed; verify event state and operator configuration")
+		if err := runOutboxReplay(ctx, args[1]); err != nil {
+			return errors.New("outbox replay failed; verify event state and operator configuration")
 		}
 		log.Print("dead-letter replay scheduled")
-		return
+		return nil
 	}
-	if len(os.Args) > 1 {
-		if len(os.Args) != 2 || os.Args[1] != "outbox-worker" {
-			log.Fatal("unknown command")
+	if len(args) > 0 {
+		if len(args) != 1 || args[0] != "outbox-worker" {
+			return errors.New("unknown command")
 		}
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-		defer stop()
 		if err := runOutboxWorker(ctx); err != nil {
-			log.Fatal("outbox worker startup failed")
+			return errors.New("outbox worker startup failed")
 		}
-		return
+		return nil
 	}
 	var captureErr error
 	outboxCapture, captureErr = configuredOutboxCapture()
 	if captureErr != nil {
-		log.Fatal("invalid outbox capture configuration")
+		return errors.New("invalid outbox capture configuration")
 	}
 	warehouseMode := configuredWarehouse()
 	if warehouseMode != "postgres" {
-		log.Fatal("unsupported warehouse mode; PostgreSQL is required for durable ingestion")
+		return errors.New("unsupported warehouse mode; PostgreSQL is required for durable ingestion")
 	}
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		log.Fatal("DATABASE_URL is required")
+		return errors.New("DATABASE_URL is required")
 	}
 	var openErr error
 	db, openErr = sql.Open("postgres", dsn)
 	if openErr != nil {
-		log.Fatal("invalid warehouse configuration")
+		return errors.New("invalid warehouse configuration")
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(16)
@@ -472,32 +477,39 @@ func main() {
 	db.SetConnMaxIdleTime(5 * time.Minute)
 	var pingErr error
 	for i := 0; i < 10; i++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		pingErr = db.PingContext(ctx)
+		pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		pingErr = db.PingContext(pingCtx)
 		cancel()
+		if ctx.Err() != nil {
+			return errors.New("ingestion startup canceled")
+		}
 		if pingErr == nil {
 			break
 		}
 		log.Printf("waiting for postgres (%d/10)", i+1)
 		if i < 9 {
-			time.Sleep(3 * time.Second)
+			select {
+			case <-ctx.Done():
+				return errors.New("ingestion startup canceled")
+			case <-time.After(3 * time.Second):
+			}
 		}
 	}
 	if pingErr != nil {
-		log.Fatal("could not connect to postgres")
+		return errors.New("could not connect to postgres")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	ready := warehouseReady(ctx)
+	readyCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	ready := warehouseReady(readyCtx)
 	cancel()
 	if !ready {
-		log.Fatal("warehouse schema or identity permissions unavailable; apply required migrations")
+		return errors.New("warehouse schema or identity permissions unavailable; apply required migrations")
 	}
 	log.Println("connected to postgres")
 
 	var err error
 	firehoseMirror, err = newFirehoseDispatcher()
 	if err != nil {
-		log.Fatal("could not configure Firehose mirror")
+		return errors.New("could not configure Firehose mirror")
 	}
 	if firehoseMirror != nil {
 		log.Print("Amazon Data Firehose mirror enabled")
@@ -518,10 +530,9 @@ func main() {
 		IdleTimeout: 60 * time.Second,
 		MaxHeaderBytes: 16 * 1024,
 	}
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	collectorCtx, stopCollector := context.WithCancel(ctx)
 	outboxMetrics := &outboxHealthCollector{database: db, enabled: outboxCapture}
-	prometheus.MustRegister(outboxMetrics, prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+	warehouseMetric := prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "sentinel_ingestion_warehouse_ready",
 		Help: "Whether the warehouse readiness query succeeds (1) or fails (0).",
 	}, func() float64 {
@@ -531,13 +542,24 @@ func main() {
 			return 1
 		}
 		return 0
-	}))
-	go outboxMetrics.run(signalCtx)
-	if err := serveUntilShutdown(signalCtx, server, firehoseMirror); err != nil {
-		log.Print("ingestion shutdown incomplete")
-		os.Exit(1)
+	})
+	prometheus.MustRegister(outboxMetrics, warehouseMetric)
+	collectorDone := make(chan struct{})
+	go func() {
+		defer close(collectorDone)
+		outboxMetrics.run(collectorCtx)
+	}()
+	defer func() {
+		stopCollector()
+		<-collectorDone
+		prometheus.Unregister(warehouseMetric)
+		prometheus.Unregister(outboxMetrics)
+	}()
+	if err := serveUntilShutdown(ctx, server, firehoseMirror); err != nil {
+		return errors.New("ingestion shutdown incomplete")
 	}
 	log.Print("ingestion shutdown complete")
+	return nil
 }
 
 // Drain HTTP handlers before closing the mirror queue. A forced close cancels
