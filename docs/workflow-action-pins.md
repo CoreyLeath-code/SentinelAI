@@ -15,6 +15,21 @@ Replace mutable refs only with the exact commits already observed in successful 
 
 Existing exact pins in container-security.yml and data-validation.yml remain unchanged. The release workflow's local reusable workflow reference is also unchanged.
 
-Remaining mutable refs identified in the inspected workflow files: actions/setup-node@v4, hashicorp/setup-terraform@v3, softprops/action-gh-release@v2, docker/login-action@v3, docker/metadata-action@v5, docker/build-push-action@v6. Resolve and verify their exact upstream revisions in a later patch; do not claim full repository pin coverage yet. The release workflow is not executed by normal PR CI, so its behavior still needs release-candidate validation.
+Remaining mutable refs identified in the inspected workflow files: actions/setup-node@v4, hashicorp/setup-terraform@v3, softprops/action-gh-release@v2, docker/login-action@v3, docker/metadata-action@v5, docker/build-push-action@v6. Resolve and verify their exact upstream revisions in a later patch; do not claim full repository pin coverage yet. The release workflow runs candidate checks on relevant PRs, but publication jobs are skipped; actual publication behavior still needs tag-specific release validation.
 
 Fresh CI must confirm the new pins. Maintain them through reviewed updates rather than permanently freezing vulnerable action versions. Pinning top-level actions does not establish immutable transitive dependencies, runner images, or container base layers.
+
+## PR #155 verification and remaining pins
+
+[PR #155](https://github.com/CoreyLeath-code/SentinelAI/pull/155) merged after all thirteen reported workflows passed and Codex reported no findings. CodeRabbit was rate-limited. Release candidate checks passed in non-publishing mode; publication jobs were skipped and PR scans are reporting-only.
+
+| Original ref | Exact commit | Provenance |
+|---|---|---|
+| actions/setup-node@v4 | `49933ea5288caeca8642d1e84afbd3f7d6820020` | [Frontend security job](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48316003046/job/148345437849) |
+| hashicorp/setup-terraform@v3 | `b9cd54a3c349d3f38e8881555d616ced269862dd` | [Terraform validation job](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48316003238/job/148345438839) |
+| softprops/action-gh-release@v2 | `3bb12739c298aeb8a4eeaf626c5b8d85266b0e65` | [Upstream commit](https://github.com/softprops/action-gh-release/commit/3bb12739c298aeb8a4eeaf626c5b8d85266b0e65) |
+| docker/login-action@v3 | `c94ce9fb468520275223c153574b00df6fe4bcc9` | [Upstream commit](https://github.com/docker/login-action/commit/c94ce9fb468520275223c153574b00df6fe4bcc9) |
+| docker/metadata-action@v5 | `c299e40c65443455700f0fdfc63efafe5b349051` | [Upstream commit](https://github.com/docker/metadata-action/commit/c299e40c65443455700f0fdfc63efafe5b349051) |
+| docker/build-push-action@v6 | `10e90e3645eae34f1e60eeb005ba3a3d33f178e8` | [Upstream commit](https://github.com/docker/build-push-action/commit/10e90e3645eae34f1e60eeb005ba3a3d33f178e8) |
+
+The four publishing action SHAs were resolved from the upstream major-version refs on 2026-12-09, not from executed release jobs. This is provenance, not an independent source audit. A YAML-based regression gate now checks job-level reusable workflow and step-level action references in all top-level workflow YAML files. Local references use the checked-out revision; remote references must use a full commit SHA (or image digest for Docker actions). Tests cover mutable tags, abbreviated SHAs, reusable workflows, quoted YAML and local actions. The gate does not recursively inspect composite actions or the transitive behavior of remote actions. Weekly Dependabot GitHub Actions updates already exist. Fresh CI acceptance remains pending.
