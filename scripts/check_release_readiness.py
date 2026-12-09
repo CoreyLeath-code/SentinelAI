@@ -7,7 +7,7 @@ from pathlib import Path
 MINIMUM_ITEMS = {1: 4, 2: 4, 3: 4, 4: 4, 5: 4, 6: 3}
 
 
-def check_readiness(markdown):
+def readiness_blockers(markdown):
     sections = {}
     for section in re.split(r"^## ", markdown, flags=re.MULTILINE)[1:]:
         heading, _, body = section.partition("\n")
@@ -18,10 +18,21 @@ def check_readiness(markdown):
         if phase in sections:
             raise ValueError(f"duplicate phase {phase}")
         sections[phase] = body
+    blockers = []
     for phase, minimum in MINIMUM_ITEMS.items():
-        items = re.findall(r"^- \[([ xX])\] .+$", sections.get(phase, ""), re.MULTILINE)
-        if len(items) < minimum or any(item.lower() != "x" for item in items):
-            raise ValueError(f"phase {phase} lacks completed acceptance checklist")
+        items = re.findall(r"^- \[([ xX])\] (.+)$", sections.get(phase, ""), re.MULTILINE)
+        if len(items) < minimum:
+            blockers.append(f"phase {phase} has {len(items)} of at least {minimum} acceptance items")
+        for status, item in items:
+            if status.lower() != "x":
+                blockers.append(f"phase {phase}: {item}")
+    return blockers
+
+
+def check_readiness(markdown):
+    blockers = readiness_blockers(markdown)
+    if blockers:
+        raise ValueError("\n".join(blockers))
     return True
 
 
