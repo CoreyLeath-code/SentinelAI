@@ -60,6 +60,11 @@ jobs:
           persist-credentials: false
       - name: Build application image
         run: docker build -t sentinelai-audit:local "./${{ matrix.service }}"
+      - name: Assert build-only packaging tools absent from exact runtime image
+        if: matrix.service != 'ingestion-service'
+        run: |
+          docker run --rm --network none --entrypoint python sentinelai-audit:local -m pip check
+          docker run --rm --network none --entrypoint python sentinelai-audit:local -c 'from importlib.metadata import distributions; from importlib.util import find_spec; names = {d.metadata["Name"].lower() for d in distributions() if d.metadata["Name"]}; assert not names.intersection({"setuptools", "wheel"}); assert all(find_spec(n) is None for n in ("setuptools", "wheel", "pkg_resources"))'
       - name: Inspect Python packaging metadata in exact built image
         if: matrix.service != 'ingestion-service'
         run: |
@@ -88,7 +93,7 @@ jobs:
         run: |
           docker run --rm --pull=never -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
             -v "$PWD/scan:/scan" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /image.tar \
-            --scanners vuln --severity HIGH,CRITICAL --format json --output /scan/vulnerabilities.json --exit-code 0
+            --scanners vuln --list-all-pkgs --severity HIGH,CRITICAL --format json --output /scan/vulnerabilities.json --exit-code 0
           docker run --rm --pull=never -v "$RUNNER_TEMP/sentinel-image.tar:/image.tar:ro" \
             -v "$PWD/scan:/scan" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --input /image.tar \
             --format cyclonedx --output /scan/sbom.cdx.json
@@ -107,7 +112,7 @@ jobs:
           docker history --no-trunc --format '{{json .}}' sentinelai-audit:local > scan/image-history.jsonl
           docker run --rm --pull=never -v "$rootfs:/rootfs:ro" -v "$PWD/scan:/scan" \
             aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 rootfs /rootfs \
-            --scanners vuln --severity HIGH,CRITICAL --format json --output /scan/rootfs-vulnerabilities.json --exit-code 0
+            --scanners vuln --list-all-pkgs --severity HIGH,CRITICAL --format json --output /scan/rootfs-vulnerabilities.json --exit-code 0
           test -s scan/rootfs-vulnerabilities.json
           echo "Merged filesystem scan (diagnostic only):"
           python3 scripts/check_image_vulnerabilities.py scan/rootfs-vulnerabilities.json

@@ -16,9 +16,11 @@ RUN python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" "whe
     && python -m pip install --no-cache-dir -r requirements.txt \
     && python -m pip check
 
-# Runtime images do not bootstrap new Python environments. Remove stale bundled bootstrap wheels.
-RUN rm -rf /usr/local/lib/python3.11/ensurepip/_bundled \
-    && python -c 'from importlib.metadata import version; from pathlib import Path; print("Runtime setuptools:", version("setuptools")); assert not Path("/usr/local/lib/python3.11/ensurepip/_bundled").exists()'
+# Build tools are not runtime dependencies. Check the resolved dependency graph after removal.
+RUN python -m pip uninstall -y setuptools wheel \
+    && python -m pip check \
+    && rm -rf /usr/local/lib/python3.11/ensurepip/_bundled \
+    && python -c 'from importlib.metadata import distributions; from importlib.util import find_spec; from pathlib import Path; names = {d.metadata["Name"].lower() for d in distributions() if d.metadata["Name"]}; assert not names.intersection({"setuptools", "wheel"}); assert all(find_spec(n) is None for n in ("setuptools", "wheel", "pkg_resources")); assert not Path("/usr/local/lib/python3.11/ensurepip/_bundled").exists(); print("Build-only packaging tools absent")'
 
 RUN groupadd --gid 10001 sentinel && useradd --uid 10001 --gid 10001 --no-create-home sentinel
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
