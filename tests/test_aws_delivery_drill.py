@@ -37,6 +37,16 @@ def plan_json():
             after = {"bucket": BUCKET, "force_destroy": True}
         if address == "aws_kinesis_firehose_delivery_stream.sentinel_telemetry":
             after = {"name": STREAM}
+        names = {
+            "aws_ecr_repository.sentinel_repo": PROJECT + "-repo",
+            "aws_iam_role.firehose": PROJECT + "-firehose-delivery",
+            "aws_iam_role_policy.firehose_delivery": PROJECT + "-firehose-delivery",
+            "aws_iam_policy.firehose_writer": PROJECT + "-firehose-writer",
+            "aws_cloudwatch_log_group.firehose": "/aws/firehose/" + STREAM,
+            "aws_cloudwatch_log_stream.firehose": "S3Delivery",
+        }
+        if address in names:
+            after = {"name": names[address]}
         changes.append({"address": address, "mode": "managed",
                         "change": {"actions": ["create"], "after": after}})
     return json.dumps({"resource_changes": changes})
@@ -49,6 +59,16 @@ class DeliveryDrillTests(unittest.TestCase):
         plan["resource_changes"][0]["change"]["actions"] = ["delete", "create"]
         with self.assertRaisesRegex(RuntimeError, "only new resources"):
             drill.verify_plan(plan, ACCOUNT, PROJECT)
+
+    def test_reject_foreign_resource_names(self):
+        for address in ("aws_ecr_repository.sentinel_repo", "aws_iam_role.firehose",
+                        "aws_iam_role_policy.firehose_delivery", "aws_iam_policy.firehose_writer",
+                        "aws_cloudwatch_log_group.firehose", "aws_cloudwatch_log_stream.firehose"):
+            plan = json.loads(plan_json())
+            change = next(item for item in plan["resource_changes"] if item["address"] == address)
+            change["change"]["after"]["name"] = "foreign-resource"
+            with self.subTest(address=address), self.assertRaisesRegex(RuntimeError, "unexpected planned resource name"):
+                drill.verify_plan(plan, ACCOUNT, PROJECT)
 
     def test_stream_identity_and_encryption(self):
         drill.verify_stream(description(), STREAM, BUCKET, ACCOUNT)
@@ -108,8 +128,22 @@ class DeliveryDrillTests(unittest.TestCase):
     def test_remote_cleanup_fails_closed(self):
         missing_stream = subprocess.CalledProcessError(254, [], stderr="(ResourceNotFoundException)")
         missing_bucket = subprocess.CalledProcessError(254, [], stderr="(404)")
-        with patch.object(drill, "aws", side_effect=[missing_stream, missing_bucket]):
+        missing_repo = subprocess.CalledProcessError(254, [], stderr="(RepositoryNotFoundException)")
+        missing_iam = subprocess.CalledProcessError(254, [], stderr="(NoSuchEntity)")
+        absent = [missing_stream, missing_bucket, missing_repo, missing_iam, missing_iam]
+        with patch.object(drill, "aws", side_effect=absent + [{"logGroups": []}]):
             drill.verify_remote_cleanup(Path("."), ACCOUNT, PROJECT)
+        for log_response in ({"logGroups": [{"logGroupName": "/aws/firehose/" + STREAM}]},
+                             {"logGroups": [], "NextToken": "next"}, {}):
+            with patch.object(drill, "aws", side_effect=absent + [log_response]):
+                with self.assertRaises(RuntimeError):
+                    drill.verify_remote_cleanup(Path("."), ACCOUNT, PROJECT)
+        for index in range(len(absent)):
+            denied = list(absent)
+            denied[index] = subprocess.CalledProcessError(254, [], stderr="(AccessDeniedException)")
+            with patch.object(drill, "aws", side_effect=denied):
+                with self.assertRaises(RuntimeError):
+                    drill.verify_remote_cleanup(Path("."), ACCOUNT, PROJECT)
         for result in ({}, subprocess.CalledProcessError(254, [], stderr="(403)")):
             with patch.object(drill, "aws", side_effect=[result]):
                 with self.assertRaises(RuntimeError):
