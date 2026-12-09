@@ -6,6 +6,9 @@ test "${GITHUB_ACTIONS:-}" = true
 export COMPOSE_PROJECT_NAME=sentinel-dashboard-backend-tls-ci
 export COMPOSE_FILE=docker-compose.yml:docker-compose.dashboard-tls.yml:docker-compose.dashboard-backend-tls.yml
 base=nginx/backend-tls
+if [[ "${TEST_DASHBOARD_MTLS:-false}" == true ]]; then
+  export COMPOSE_FILE="$COMPOSE_FILE:docker-compose.dashboard-backend-mtls.yml"
+fi
 cleanup() {
   docker compose down --volumes --remove-orphans
   rm -rf "$base" nginx/dashboard-auth/htpasswd nginx/dashboard-auth/tls.crt nginx/dashboard-auth/tls.key
@@ -30,6 +33,9 @@ openssl x509 -req -in "$RUNNER_TEMP/dashboard.csr" -CA "$base/ca/ca.crt" \
   -extfile "$RUNNER_TEMP/dashboard.ext" -out "$base/dashboard/tls.crt"
 chmod 600 "$base/dashboard/tls.key"
 chmod 644 "$base/dashboard/tls.crt" "$base/ca/ca.crt"
+if [[ "${TEST_DASHBOARD_MTLS:-false}" == true ]]; then
+  bash tests/generate_dashboard_client_tls_fixture.sh
+fi
 docker compose up --build --wait --wait-timeout 180 dashboard-gateway
 edge=https://localhost:8501
 ca=nginx/dashboard-auth/tls.crt
@@ -88,8 +94,12 @@ except URLError as exc:
 else:
     raise AssertionError("untrusted backend certificate unexpectedly accepted")
 PY
-cp nginx/dashboard-gateway-backend-tls.conf "$RUNNER_TEMP/dashboard-gateway.original"
-sed 's/proxy_ssl_name streamlit-dashboard;/proxy_ssl_name wrong.invalid;/' "$RUNNER_TEMP/dashboard-gateway.original" > nginx/dashboard-gateway-backend-tls.conf
+gateway_config=nginx/dashboard-gateway-backend-tls.conf
+if [[ "${TEST_DASHBOARD_MTLS:-false}" == true ]]; then
+  gateway_config=nginx/dashboard-gateway-backend-mtls.conf
+fi
+cp "$gateway_config" "$RUNNER_TEMP/dashboard-gateway.original"
+sed 's/proxy_ssl_name streamlit-dashboard;/proxy_ssl_name wrong.invalid;/' "$RUNNER_TEMP/dashboard-gateway.original" > "$gateway_config"
 docker compose exec -T dashboard-gateway nginx -s reload
 for attempt in $(seq 1 15); do
   if test "$(curl --silent --cacert "$ca" --user "operator:$password" -o /dev/null -w '%{http_code}' "$edge/_stcore/health")" = 502; then
@@ -99,6 +109,47 @@ for attempt in $(seq 1 15); do
   test "$attempt" -lt 15
   sleep 1
 done
-cat "$RUNNER_TEMP/dashboard-gateway.original" > nginx/dashboard-gateway-backend-tls.conf
+cat "$RUNNER_TEMP/dashboard-gateway.original" > "$gateway_config"
 docker compose exec -T dashboard-gateway nginx -s reload
 echo "Verified dashboard backend TLS and loopback isolation"
+if [[ "${TEST_DASHBOARD_MTLS:-false}" == true ]]; then
+  docker compose exec -T -e TEST_BACKEND_CA="$(cat "$base/ca/ca.crt")" streamlit-dashboard python - <<'PY'
+import os
+import ssl
+import urllib.error
+import urllib.request
+
+context = ssl.create_default_context(cadata=os.environ["TEST_BACKEND_CA"])
+try:
+    with urllib.request.urlopen("https://streamlit-dashboard:8501/_stcore/health", context=context, timeout=5) as response:
+        raise AssertionError("backend accepted client without certificate")
+except urllib.error.HTTPError as exc:
+    assert exc.code in (400, 403), exc.code
+except urllib.error.URLError as exc:
+    assert isinstance(exc.reason, ssl.SSLError), exc
+print("Backend rejected a peer without a client certificate")
+PY
+  config=nginx/dashboard-gateway-backend-mtls.conf
+  cp "$config" "$RUNNER_TEMP/dashboard-mtls.original"
+  sed -e 's@/run/dashboard-client/tls.crt@/run/dashboard-client/untrusted.crt@' \
+      -e 's@/run/dashboard-client/tls.key@/run/dashboard-client/untrusted.key@' \
+      "$RUNNER_TEMP/dashboard-mtls.original" > "$config"
+  docker compose exec -T dashboard-gateway nginx -s reload
+  for attempt in $(seq 1 15); do
+    status="$(curl --silent --cacert "$ca" --user "operator:$password" -o /dev/null -w '%{http_code}' "$edge/_stcore/health")"
+    if [[ "$status" == 400 || "$status" == 403 || "$status" == 502 ]]; then
+      echo "Backend rejected gateway certificate from an unrelated CA"
+      break
+    fi
+    test "$attempt" -lt 15
+    sleep 1
+  done
+  cat "$RUNNER_TEMP/dashboard-mtls.original" > "$config"
+  docker compose exec -T dashboard-gateway nginx -s reload
+  for attempt in $(seq 1 15); do
+    if curl --fail --silent --cacert "$ca" --user "operator:$password" "$edge/_stcore/health"; then break; fi
+    test "$attempt" -lt 15
+    sleep 1
+  done
+  echo "Verified dashboard mutual TLS and client trust recovery"
+fi
