@@ -87,6 +87,13 @@ Phase 3 implementation may proceed in parallel with unresolved Phase 2 release b
 - [ ] Verify assets and checksums, pull images by digest, smoke-test the exact released stack, document prior known-good deployment and rollback.
 - [ ] Publish release only after the scoped exit criteria are verified. Record commit, PRs, workflow links, artifacts, digests, performance evidence and unresolved limitations; mark roadmap items complete only with evidence.
 
+### Candidate preparation evidence
+
+- [PR #164](https://github.com/CoreyLeath-code/SentinelAI/pull/164) and [PR #166](https://github.com/CoreyLeath-code/SentinelAI/pull/166) merged exact-image transfer, registry digest promotion and candidate/published smoke tooling. Final validation and tag publication remain open.
+- [PR #165](https://github.com/CoreyLeath-code/SentinelAI/pull/165) and [PR #167](https://github.com/CoreyLeath-code/SentinelAI/pull/167) merged combined mTLS and cloud cleanup upgrades; full acceptance requires successful relevant CI and approved live AWS evidence.
+- The [v0.1.1 tagged source comparison](https://github.com/CoreyLeath-code/SentinelAI/compare/v0.1.0...v0.1.1) and [candidate notes](RELEASE_NOTES_v0.2.0.md) document compatibility, changes and limitations. Historical publication assets were not independently verified. The [promotion and rollback runbook](docs/release-promotion-rollback.md) defines the evidence record and recovery policy; no known-good four-image v0.1.1 digest set is asserted.
+- Latest verified [container inventory](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48344868652) retains 144 HIGH and zero CRITICAL image-level findings. Alternate-base comparison is diagnostic only; no exceptions or release-gate relaxations are granted.
+
 ### Promotion policy
 
 One focused PR per work package; require relevant checks and review before merging. Keep the README checklist linked to this document. No automatic claim of 100% production readiness from CI alone. A production deployment additionally needs environment-specific security, capacity, recovery, privacy and operational sign-off.
