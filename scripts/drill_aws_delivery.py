@@ -24,8 +24,8 @@ def command(args, directory, timeout):
     env = dict(os.environ, AWS_PAGER="", AWS_MAX_ATTEMPTS="2",
                TF_IN_AUTOMATION="1", TF_INPUT="0")
     # Do not allow ambient CLI arguments to alter the reviewed Terraform plan.
-    env = {key: value for key, value in env.items() if not key.startswith(("TF_CLI_ARGS", "TF_VAR_"))}
-    return subprocess.check_output(args, cwd=directory, env=env, text=True, timeout=timeout)
+    env = {key: value for key, value in env.items() if not key.startswith(("TF_CLI_ARGS", "TF_VAR_", "AWS_ENDPOINT_URL"))}
+    return subprocess.check_output(args, cwd=directory, env=env, text=True, timeout=timeout, stderr=subprocess.PIPE)
 
 
 def aws(directory, *args):
@@ -138,7 +138,33 @@ def verify_plan(plan, account, project):
     require(stream["name"] == project + "-telemetry", "planned stream identity mismatch")
 
 
-def lifecycle(directory, account, project, run=command, smoke=delivery):
+def verify_account(directory, account):
+    require(aws(directory, "sts", "get-caller-identity")["Account"] == account,
+            "AWS account mismatch")
+
+
+def verify_remote_cleanup(directory, account, project):
+    stream = project + "-telemetry"
+    bucket = f"{project}-telemetry-{account}-{REGION}"
+    checks = (
+        (("firehose", "describe-delivery-stream", "--delivery-stream-name", stream),
+         "(ResourceNotFoundException)"),
+        (("s3api", "head-bucket", "--bucket", bucket, "--expected-bucket-owner", account),
+         "(404)"),
+    )
+    for args, expected in checks:
+        try:
+            aws(directory, *args)
+        except subprocess.CalledProcessError as exc:
+            require(expected in (exc.stderr or ""),
+                    "remote cleanup could not be verified: " + args[0])
+        else:
+            raise RuntimeError("remote resource still exists: " + args[0])
+    print("Confirmed stream and bucket absence; independent inventory still required", flush=True)
+
+
+def lifecycle(directory, account, project, run=command, smoke=delivery,
+              identity=verify_account, remote_cleanup=verify_remote_cleanup):
     require(re.fullmatch(r"sentinel-smoke-[0-9a-f]{12}", project), "invalid disposable project")
     variables = [
         "-var", f"project_name={project}", "-var", f"aws_region={REGION}",
@@ -150,16 +176,19 @@ def lifecycle(directory, account, project, run=command, smoke=delivery):
     verify_plan(json.loads(run(["terraform", "show", "-json", "smoke.plan"], directory, 60)), account, project)
     # Only this newly created isolated state can be destroyed. Always retain
     # the directory so an operator can recover after interrupted cleanup.
+    identity(directory, account)
     try:
         run(["terraform", "apply", "-input=false", "smoke.plan"], directory, 600)
         smoke(directory, account, project)
     finally:
         print("Cleaning up the disposable Terraform stack", flush=True)
         try:
+            identity(directory, account)
             run(["terraform", "destroy", "-auto-approve", "-input=false", *variables],
                 directory, 600)
             remaining = run(["terraform", "state", "list"], directory, 60)
             require(not remaining.strip(), "resources remain in Terraform state")
+            remote_cleanup(directory, account, project)
             print("Cleanup completed; Terraform state is empty", flush=True)
         except Exception:
             print(f"CLEANUP FAILED: retain and review state in {directory}", flush=True)
