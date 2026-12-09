@@ -4,6 +4,37 @@ All notable release-level changes to SentinelAI are documented here.
 
 ## [Unreleased]
 
+## [0.2.0] - planned; not published
+
+### Added
+
+- Version 2 drift contract with normalized histograms, deterministic zero-bin handling, strict native and HTTP validation, bounded execution, and parity/sanitizer tests.
+- Durable PostgreSQL ingestion with stable event identities, idempotent retries, versioned migration ledger and optional durable Firehose outbox, dead-letter recovery and retention.
+- Persisted drift/incident lifecycle, operator audit, durable notifications, Prometheus/Grafana monitoring, SLO rules and recovery contracts.
+- Opt-in reference TLS and segmented network profiles, restricted database identities, verified backend TLS, dashboard client-certificate authorization and supply-chain inventories.
+- Helm staging and rollback contracts, logical backup/restore rehearsals, mocked Terraform security validation and opt-in disposable AWS delivery/cleanup tooling.
+- Native and end-to-end benchmark contracts, synthetic quality evaluation, reference soak and coverage gates; exact four-image release candidate and digest-smoke tooling.
+
+### Changed
+
+- Drift contract v2 is intentionally incompatible with some v0.1.x inputs and statistical decisions; consult the migration and compatibility guides before upgrading.
+- Protected application routes require explicit service credentials; private metrics, TLS and database-role configuration require environment-specific provisioning.
+- New warehouse schemas require migration-ledger checks; application rollback does not reverse database changes.
+- Versioned container promotion is gated on verified artifacts and enforcing security checks; moving release aliases are not advanced by the candidate workflow.
+
+### Known limitations and release blockers
+
+- This is a planned reference release, not a published release or a production certification. Container HIGH findings, live AWS/EKS acceptance and final exact-source release evidence remain open; see [roadmap](PRODUCTION_ROADMAP.md) and [candidate notes](RELEASE_NOTES_v0.2.0.md).
+
+## [0.1.1] - tagged source 2026-11-11
+
+The [v0.1.0...v0.1.1 source comparison](https://github.com/CoreyLeath-code/SentinelAI/compare/v0.1.0...v0.1.1) verifies 25 intervening commits. The tag resolves to [283f228](https://github.com/CoreyLeath-code/SentinelAI/commit/283f228b563c6a721c1bd348291b46fd0cd344e9). The date is the tagged commit date; historical release assets and publication metadata were not independently verified.
+
+- Added optional Firehose telemetry mirroring and private S3 delivery configuration, with Go producer tests and AWS telemetry CI.
+- Added valid Terraform source, variables and outputs for the optional AWS path; updated example environment and Compose configuration.
+- Documented reference evidence boundaries, repository ownership and delivery lifecycle.
+- The optional mirror was best-effort, not a transactional dual-write or a verified live production service.
+
 ## [0.1.0] - 2026-08-21
 
 ### Added
