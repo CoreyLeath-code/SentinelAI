@@ -241,11 +241,17 @@ jobs:
         run: g++ -O2 -std=c++17 -Wall -Wextra -Werror drift-engine/drift_engine.cpp -o "$RUNNER_TEMP/sentinel-quality"
       - name: Evaluate fixed synthetic holdout
         run: python benchmarks/evaluate_drift_quality.py --binary "$RUNNER_TEMP/sentinel-quality" --output drift-quality-results.json
+      - name: Validate sample-size calibration protocol
+        run: python -m unittest discover -s benchmarks -p test_drift_calibration.py
+      - name: Evaluate independent synthetic calibration study
+        run: python benchmarks/calibrate_drift.py --binary "$RUNNER_TEMP/sentinel-quality" --output drift-calibration-results.json
       - name: Upload quality evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sentinelai-drift-quality-${{ github.sha }}
-          path: drift-quality-results.json
+          path: |
+            drift-quality-results.json
+            drift-calibration-results.json
           if-no-files-found: error
           retention-days: 30
