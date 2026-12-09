@@ -223,3 +223,29 @@ jobs:
       - name: Destroy isolated stack
         if: always()
         run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
+
+  drift-quality:
+    name: Native drift quality and uncertainty evaluation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Validate evaluation protocol
+        run: python -m unittest discover -s benchmarks -p test_drift_quality.py
+      - name: Compile optimized native engine
+        run: g++ -O2 -std=c++17 -Wall -Wextra -Werror drift-engine/drift_engine.cpp -o "$RUNNER_TEMP/sentinel-quality"
+      - name: Evaluate fixed synthetic holdout
+        run: python benchmarks/evaluate_drift_quality.py --binary "$RUNNER_TEMP/sentinel-quality" --output drift-quality-results.json
+      - name: Upload quality evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinelai-drift-quality-${{ github.sha }}
+          path: drift-quality-results.json
+          if-no-files-found: error
+          retention-days: 30
