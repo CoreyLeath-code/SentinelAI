@@ -31,7 +31,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - {uses: "actions/checkout@v4"}
-      - run: echo "uses: not-an-action"
+      - run: |
+          echo "uses: not-an-action"
       - uses: ./local
 """
         issues = check_workflow(source)
