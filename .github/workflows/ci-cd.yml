@@ -147,7 +147,7 @@ jobs:
         run: go test -race -count=1 -covermode=atomic -coverprofile=unit-coverage.out ./...
       - name: Report service coverage and enforce authentication coverage
         run: |
-          go tool cover -func=ingestion-service/unit-coverage.out | tee go-coverage-functions.txt
+          (cd ingestion-service && go tool cover -func=unit-coverage.out) | tee go-coverage-functions.txt
           python benchmarks/check_go_coverage.py --profile ingestion-service/unit-coverage.out --output go-coverage-summary.json
       - name: Upload Go coverage evidence
         if: always()
