@@ -35,3 +35,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.swp
+
+# Internal backend certificates and keys (provision outside Git)
+nginx/backend-tls/
