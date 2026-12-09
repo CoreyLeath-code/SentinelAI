@@ -477,21 +477,28 @@ func runIngestion(ctx context.Context, args []string) error {
 	db.SetConnMaxIdleTime(5 * time.Minute)
 	var pingErr error
 	for i := 0; i < 10; i++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		pingErr = db.PingContext(ctx)
+		pingCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		pingErr = db.PingContext(pingCtx)
 		cancel()
+		if ctx.Err() != nil {
+			return errors.New("ingestion startup canceled")
+		}
 		if pingErr == nil {
 			break
 		}
 		log.Printf("waiting for postgres (%d/10)", i+1)
 		if i < 9 {
-			time.Sleep(3 * time.Second)
+			select {
+			case <-ctx.Done():
+				return errors.New("ingestion startup canceled")
+			case <-time.After(3 * time.Second):
+			}
 		}
 	}
 	if pingErr != nil {
 		return errors.New("could not connect to postgres")
 	}
-	readyCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	readyCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	ready := warehouseReady(readyCtx)
 	cancel()
 	if !ready {
