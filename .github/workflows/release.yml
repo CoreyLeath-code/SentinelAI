@@ -13,6 +13,8 @@ on:
       - "scripts/smoke_release_images.sh"
       - "scripts/check_release_readiness.py"
       - "scripts/check_release_workflows.py"
+      - "scripts/verify_release_bundle.py"
+      - "tests/test_release_bundle.py"
       - "tests/test_release_workflows.py"
       - "PRODUCTION_ROADMAP.md"
       - "tests/test_release_candidate.py"
@@ -261,7 +263,12 @@ jobs:
             python3 -c 'import json,sys; from pathlib import Path; data=json.loads(Path(sys.argv[1]).read_text()); assert data["source_commit"]==sys.argv[2]' "dist/image-evidence/$service.json" "$(git rev-parse HEAD)"
           done
           git archive --format=tar --prefix="sentinelai-$RELEASE_TAG/" HEAD | gzip -n > "dist/sentinelai-$RELEASE_TAG.tar.gz"
-          sha256sum "dist/sentinelai-$RELEASE_TAG.tar.gz" > "dist/sentinelai-$RELEASE_TAG.tar.gz.sha256"
+          (cd dist && sha256sum "sentinelai-$RELEASE_TAG.tar.gz" > "sentinelai-$RELEASE_TAG.tar.gz.sha256")
+      - name: Verify complete release bundle before publication
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_REPOSITORY: ${{ github.repository }}
+        run: python3 -m scripts.verify_release_bundle dist --tag "$RELEASE_TAG" --commit "$(git rev-parse HEAD)" --repository "$RELEASE_REPOSITORY"
       - name: Publish release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
         with:
