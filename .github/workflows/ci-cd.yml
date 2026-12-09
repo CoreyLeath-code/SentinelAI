@@ -143,6 +143,44 @@ jobs:
           UBSAN_OPTIONS: "halt_on_error=1"
         run: python drift-engine/test_contract.py -v
 
+  native-line-coverage:
+    name: Native C++ source line coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install drift contract dependencies
+        run: python -m pip install -r drift-engine/requirements.txt httpx
+      - name: Verify coverage accounting contracts
+        run: python -m unittest discover -s benchmarks -p test_native_coverage.py
+      - name: Build separate instrumented binary
+        run: |
+          mkdir -p "$RUNNER_TEMP/native-coverage"
+          g++ -std=c++17 -O0 -g --coverage -fprofile-abs-path -Wall -Wextra -Werror -c drift-engine/drift_engine.cpp -o "$RUNNER_TEMP/native-coverage/drift_engine.o"
+          g++ --coverage "$RUNNER_TEMP/native-coverage/drift_engine.o" -o "$RUNNER_TEMP/native-coverage/drift_engine"
+      - name: Exercise native and HTTP contracts
+        run: |
+          DRIFT_TEST_BINARY="$RUNNER_TEMP/native-coverage/drift_engine" python drift-engine/test_contract.py -v
+      - name: Enforce 80 percent native source line coverage
+        run: |
+          gcov --json-format -o "$RUNNER_TEMP/native-coverage/drift_engine.o" drift-engine/drift_engine.cpp
+          python benchmarks/check_native_coverage.py --report drift_engine.gcov.json.gz --source drift-engine/drift_engine.cpp --output native-coverage-summary.json
+      - name: Upload native coverage evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinelai-native-coverage-${{ github.sha }}
+          path: |
+            drift_engine.gcov.json.gz
+            native-coverage-summary.json
+          if-no-files-found: error
+          retention-days: 30
+
   guard-security:
     name: LLM Guard security contract
     runs-on: ubuntu-latest
