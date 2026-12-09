@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      full_soak:
+        description: Run the 30-minute isolated ingestion soak
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -142,6 +147,69 @@ jobs:
           path: |
             ingestion-load-results.json
             ingestion-load-resource-snapshot.jsonl
+          if-no-files-found: error
+          retention-days: 30
+      - name: Destroy isolated stack
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
+
+  ingestion-soak:
+    name: Ingestion soak and resource monitoring
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      COMPOSE_PROJECT_NAME: sentinel-load-ci
+      POSTGRES_PASSWORD: ci-only-load-admin-password
+      DATABASE_URL: postgres://sentinel:ci-only-load-admin-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_AUTH_MODE: required
+      INGESTION_BEARER_TOKEN: ci-only-load-ingestion-token-123456789
+      # Synthetic test fixtures matching the existing isolated resilience workflow.
+      INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
+      GUARD_DB_PASSWORD: "b2222222222222222222222222222222"
+      DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
+      FIREHOSE_ENABLED: "false"
+      FIREHOSE_OUTBOX_CAPTURE: "false"
+      WAREHOUSE_MODE: postgres
+      SENTINELAI_BIND_ADDRESS: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Start isolated warehouse and three scoped ingestion replicas
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up -d --wait postgres
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up --build --wait --wait-timeout 180 --scale ingestion-service=3 ingestion-load-balancer
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/ready; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Verify soak helper contracts
+        run: python -m unittest discover -s benchmarks -p test_ingestion_soak.py
+      - name: Run isolated soak
+        env:
+          FULL_SOAK: ${{ inputs.full_soak }}
+        run: |
+          args=()
+          if [ "$FULL_SOAK" = "true" ]; then args+=(--full); fi
+          python benchmarks/run_ingestion_soak.py --disposable-local-stack "${args[@]}" --output ingestion-soak-results.json --samples ingestion-soak-samples.jsonl
+      - name: Capture startup and soak diagnostics on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml ps -a
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml logs --no-color --tail=50 database-role-provisioner ingestion-service ingestion-load-balancer
+      - name: Upload soak evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinelai-ingestion-soak-${{ github.sha }}
+          path: |
+            ingestion-soak-results.json
+            ingestion-soak-samples.jsonl
           if-no-files-found: error
           retention-days: 30
       - name: Destroy isolated stack
