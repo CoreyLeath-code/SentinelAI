@@ -13,9 +13,12 @@ resolved="$(docker image inspect "$alternate" --format '{{index .RepoDigests 0}}
 printf '%s\n' "$resolved" > comparison/alternate-base.txt
 docker pull "$scanner"
 cache="$(mktemp -d)"
-trap 'rm -rf "$cache"' EXIT
+trap 'rm -rf -- "$cache"' EXIT
+# Match the runner UID/GID so cache and report files remain runner-owned.
+# Explicit writable cache and HOME paths avoid the image default /root directory.
+scanner_user=(--user "$(id -u):$(id -g)" --env HOME=/tmp)
 # One vulnerability database snapshot for both comparisons.
-docker run --rm -v "$cache:/root/.cache/trivy" "$scanner" image --download-db-only
+docker run --rm "${scanner_user[@]}" -v "$cache:/cache" "$scanner" --cache-dir /cache image --download-db-only
 for profile in default alternate; do
   base="$default"
   if [[ "$profile" == alternate ]]; then base="$resolved"; fi
@@ -38,8 +41,8 @@ for profile in default alternate; do
       ;;
   esac
   docker save "$tag" -o "$cache/image.tar"
-  docker run --rm --pull=never -v "$cache:/root/.cache/trivy" -v "$cache/image.tar:/image.tar:ro" \
-    -v "$PWD/$dir:/scan" "$scanner" image --input /image.tar --skip-db-update --scanners vuln \
+  docker run --rm --pull=never "${scanner_user[@]}" -v "$cache:/cache" -v "$cache/image.tar:/image.tar:ro" \
+    -v "$PWD/$dir:/scan" "$scanner" --cache-dir /cache image --input /image.tar --skip-db-update --scanners vuln \
     --severity HIGH,CRITICAL --list-all-pkgs --format json --output /scan/vulnerabilities.json --exit-code 0
   python3 scripts/check_image_vulnerabilities.py "$dir/vulnerabilities.json" | tee "$dir/findings.jsonl"
   rm -f "$cache/image.tar"
