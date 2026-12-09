@@ -49,6 +49,7 @@ class CloudEvidenceTests(unittest.TestCase):
     def test_committed_hashes_not_worktree(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
+
             def git(*args):
                 return subprocess.check_output(["git", "-C", directory, *args], text=True).strip()
             git("init", "-q")
