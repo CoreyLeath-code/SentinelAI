@@ -6,6 +6,7 @@ on:
     paths:
       - "ingestion-service/**"
       - "terraform/**"
+      - "scripts/*firehose_live_smoke.py"
       - "docker/initdb/**"
       - "docker/roles/**"
       - "monitoring/**"
@@ -16,6 +17,7 @@ on:
     paths:
       - "ingestion-service/**"
       - "terraform/**"
+      - "scripts/*firehose_live_smoke.py"
       - "docker/initdb/**"
       - "docker/roles/**"
       - "monitoring/**"
@@ -70,6 +72,10 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.13.3"
+
+      - name: Verify live smoke safeguards offline
+        working-directory: .
+        run: python3 -m unittest scripts.test_firehose_live_smoke
 
       - name: Verify Terraform formatting
         run: |
