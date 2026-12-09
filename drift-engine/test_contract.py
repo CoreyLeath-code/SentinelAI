@@ -32,10 +32,16 @@ class DriftContract(unittest.TestCase):
         cls.directory = tempfile.TemporaryDirectory()
         cls.addClassCleanup(cls.directory.cleanup)
         cls.binary = str(Path(cls.directory.name) / "drift_engine")
-        flags = ["-std=c++17", "-Wall", "-Wextra", "-Werror"]
-        if os.environ.get("DRIFT_SANITIZE") == "1":
-            flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]
-        subprocess.run(["g++", *flags, str(HERE / "drift_engine.cpp"), "-o", cls.binary], check=True)
+        external = os.environ.get("DRIFT_TEST_BINARY")
+        if external:
+            if os.environ.get("DRIFT_SANITIZE") == "1":
+                raise RuntimeError("external coverage binary must not replace sanitizer build")
+            cls.binary = str(Path(external).resolve(strict=True))
+        else:
+            flags = ["-std=c++17", "-Wall", "-Wextra", "-Werror"]
+            if os.environ.get("DRIFT_SANITIZE") == "1":
+                flags += ["-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]
+            subprocess.run(["g++", *flags, str(HERE / "drift_engine.cpp"), "-o", cls.binary], check=True)
         cls.client = TestClient(server.app)
         cls.addClassCleanup(cls.client.close)
 
