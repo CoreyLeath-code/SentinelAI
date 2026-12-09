@@ -6,11 +6,18 @@ case "$service" in drift-engine|llm-guard|streamlit-dashboard) ;; *) exit 2 ;; e
 mkdir -p comparison
 scanner='aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
 default='python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34'
-alternate='python:3.11-slim-bookworm'
+alternate='python:3.11-slim-trixie'
+# Bookworm was already compared and rejected; evaluate a refreshed same-family base.
 docker pull "$alternate"
 resolved="$(docker image inspect "$alternate" --format '{{index .RepoDigests 0}}')"
 [[ "$resolved" =~ ^(python|docker.io/library/python)@sha256:[a-f0-9]{64}$ ]]
 printf '%s\n' "$resolved" > comparison/alternate-base.txt
+printf '%s\n' "$alternate" > comparison/alternate-source-tag.txt
+if [[ "${default##*@}" == "${resolved##*@}" ]]; then
+  echo 'Refreshed tag resolves to the already pinned digest; no new base available.' | tee comparison/base-resolution.txt
+else
+  echo 'Refreshed tag resolves to a different digest; review comparison before promotion.' | tee comparison/base-resolution.txt
+fi
 docker pull "$scanner"
 cache="$(mktemp -d)"
 trap 'rm -rf -- "$cache"' EXIT
@@ -41,6 +48,7 @@ for profile in default alternate; do
       docker run --rm --network none --entrypoint python "$tag" -c 'import streamlit, pandas, psycopg2, requests' >> "$dir/runtime.txt"
       ;;
   esac
+  docker run --rm --network none --entrypoint dpkg-query "$tag" -W > "$dir/os-packages.txt"
   docker save "$tag" -o "$cache/image.tar"
   docker run --rm --pull=never "${scanner_user[@]}" -v "$cache:/cache" -v "$cache/image.tar:/image.tar:ro" \
     -v "$PWD/$dir:/scan" "$scanner" --cache-dir /cache image --input /image.tar --skip-db-update --scanners vuln \
