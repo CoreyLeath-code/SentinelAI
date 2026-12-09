@@ -1,0 +1,22 @@
+# Apply after docker-compose.ai-backend-tls.yml (and all segmentation overlays).
+services:
+  ingestion-service:
+    environment:
+      INGESTION_TLS_MODE: required
+      INGESTION_TLS_CERT_FILE: /run/backend-tls/tls.crt
+      INGESTION_TLS_KEY_FILE: /run/backend-tls/tls.key
+    volumes:
+      - ./nginx/backend-tls/ingestion:/run/backend-tls:ro
+      - ./nginx/backend-tls/ca:/run/backend-ca:ro
+    healthcheck:
+      test: ["CMD", "/app/sentinel-ingestion", "tls-ready"]
+  ingestion-load-balancer:
+    volumes:
+      - ./nginx/ingestion-backend-tls.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/backend-tls/ca:/run/backend-ca:ro
+  streamlit-dashboard:
+    environment:
+      INGESTION_URL: https://ingestion-service:8080
+  prometheus:
+    volumes:
+      - ./monitoring/prometheus-backend-tls.yml:/etc/prometheus/prometheus.yml:ro
