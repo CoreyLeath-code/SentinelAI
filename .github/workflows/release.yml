@@ -8,7 +8,11 @@ on:
     paths:
       - ".github/workflows/release.yml"
       - "CHANGELOG.md"
-      - "RELEASE_NOTES_v0.1.0.md"
+      - "RELEASE_NOTES_*.md"
+      - "scripts/*release_candidate.sh"
+      - "scripts/check_release_readiness.py"
+      - "PRODUCTION_ROADMAP.md"
+      - "tests/test_release_candidate.py"
 
 permissions:
   contents: read
@@ -29,14 +33,19 @@ jobs:
       - name: Verify semantic-version tag and changelog
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
         run: |
-          tag="${{ github.ref_name }}"
+          tag="$RELEASE_TAG"
           if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "Invalid semantic-version tag: $tag" >&2
             exit 1
           fi
           version="${tag#v}"
           grep -Fq "## [$version]" CHANGELOG.md
+          test -s "RELEASE_NOTES_$tag.md"
+          git merge-base --is-ancestor HEAD origin/main
+          python3 scripts/check_release_readiness.py
 
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5, verified CI resolution
         with:
@@ -62,8 +71,8 @@ jobs:
         working-directory: ingestion-service
         run: go test ./...
 
-      - name: Build ingestion container
-        run: docker build -t sentinelai-ingestion:release ./ingestion-service
+      - name: Verify release readiness contract tests
+        run: python -m unittest discover -s tests -p test_release_candidate.py
 
   image-security:
     name: Required release container security
@@ -71,62 +80,126 @@ jobs:
     with:
       enforce: ${{ startsWith(github.ref, 'refs/tags/') }}
 
-  release:
-    name: Publish GitHub Release
-    if: startsWith(github.ref, 'refs/tags/')
-    needs: [validate, image-security]
+  candidate:
+    needs: validate
+    name: Build and scan exact candidate (${{ matrix.service }})
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [ingestion-service, drift-engine, llm-guard, streamlit-dashboard]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          fetch-depth: 0
-
-      - name: Build deterministic source archive and checksum
-        run: |
-          mkdir -p dist
-          git archive --format=tar --prefix="sentinelai-${{ github.ref_name }}/" "${{ github.sha }}" | gzip -n > "dist/sentinelai-${{ github.ref_name }}.tar.gz"
-          sha256sum "dist/sentinelai-${{ github.ref_name }}.tar.gz" > "dist/sentinelai-${{ github.ref_name }}.tar.gz.sha256"
-
-      - name: Publish release
-        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+          persist-credentials: false
+      - name: Build, inventory and hash candidate archive
+        env:
+          RELEASE_ENFORCE: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: bash scripts/build_release_candidate.sh "${{ matrix.service }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
         with:
-          body_path: RELEASE_NOTES_v0.1.0.md
-          generate_release_notes: false
-          files: |
-            dist/sentinelai-${{ github.ref_name }}.tar.gz
-            dist/sentinelai-${{ github.ref_name }}.tar.gz.sha256
+          name: candidate-${{ matrix.service }}-${{ github.sha }}
+          path: release-candidate/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+          overwrite: true
+
+  verify-candidate:
+    name: Verify transferred candidate (${{ matrix.service }})
+    needs: [validate, image-security, candidate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [ingestion-service, drift-engine, llm-guard, streamlit-dashboard]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4, upstream tag resolution
+        with:
+          name: candidate-${{ matrix.service }}-${{ github.sha }}
+          path: release-candidate
+      - name: Load and verify artifact without rebuilding
+        env:
+          RELEASE_ENFORCE: ${{ startsWith(github.ref, 'refs/tags/') }}
+        run: bash scripts/verify_release_candidate.sh "${{ matrix.service }}" release-candidate
 
   publish-container:
-    name: Publish GHCR ingestion image
+    name: Promote exact GHCR image (${{ matrix.service }})
     if: startsWith(github.ref, 'refs/tags/')
-    needs: release
+    needs: verify-candidate
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [ingestion-service, drift-engine, llm-guard, streamlit-dashboard]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
-
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: candidate-${{ matrix.service }}-${{ github.sha }}
+          path: release-candidate
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-
-      - uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5
-        id: meta
+      - name: Promote scanned image, verify registry digest and config identity
+        run: bash scripts/publish_release_candidate.sh "${{ matrix.service }}" release-candidate
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          images: ghcr.io/coreyleath-code/sentinelai-ingestion
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=raw,value=latest
+          name: release-evidence-${{ matrix.service }}-${{ github.sha }}
+          path: release-evidence/
+          if-no-files-found: error
+          overwrite: true
 
-      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+  release:
+    name: Publish GitHub Release after verified image promotion
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: publish-container
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          context: ./ingestion-service
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: release-evidence-*-${{ github.sha }}
+          path: dist/image-evidence
+          merge-multiple: true
+      - name: Build deterministic source archive and checksum
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          for service in ingestion-service drift-engine llm-guard streamlit-dashboard; do
+            test -s "dist/image-evidence/$service.json"
+            test -s "dist/image-evidence/$service.sbom.cdx.json"
+            test -s "dist/image-evidence/$service.vulnerabilities.json"
+            python3 -c 'import json,sys; from pathlib import Path; data=json.loads(Path(sys.argv[1]).read_text()); assert data["source_commit"]==sys.argv[2]' "dist/image-evidence/$service.json" "$(git rev-parse HEAD)"
+          done
+          git archive --format=tar --prefix="sentinelai-$RELEASE_TAG/" HEAD | gzip -n > "dist/sentinelai-$RELEASE_TAG.tar.gz"
+          sha256sum "dist/sentinelai-$RELEASE_TAG.tar.gz" > "dist/sentinelai-$RELEASE_TAG.tar.gz.sha256"
+      - name: Publish release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65
+        with:
+          body_path: RELEASE_NOTES_${{ github.ref_name }}.md
+          generate_release_notes: false
+          fail_on_unmatched_files: true
+          files: |
+            dist/sentinelai-${{ github.ref_name }}.tar.gz
+            dist/sentinelai-${{ github.ref_name }}.tar.gz.sha256
+            dist/image-evidence/*
