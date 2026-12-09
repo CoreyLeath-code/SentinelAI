@@ -75,6 +75,10 @@ jobs:
         with:
           terraform_version: "1.13.3"
 
+      - name: Verify live smoke safeguards offline
+        working-directory: .
+        run: python3 -m unittest scripts.test_firehose_live_smoke
+
       - name: Verify Terraform formatting
         run: |
           terraform fmt -recursive
