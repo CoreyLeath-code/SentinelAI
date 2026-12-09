@@ -423,6 +423,9 @@ func main() {
 // runIngestion owns one process lifecycle. Tests invoke it serially because
 // the reference HTTP handlers use process-wide configuration and metrics.
 func runIngestion(ctx context.Context, args []string) error {
+	if len(args) == 1 && args[0] == "tls-ready" {
+		return probeTLSReady("https://127.0.0.1:8080/ready", "/run/backend-ca/ca.crt", "ingestion-service")
+	}
 	if len(args) > 0 && args[0] == "outbox-discard" {
 		if len(args) != 3 || args[2] != "--confirm" {
 			return errors.New("usage: sentinel-ingestion outbox-discard EVENT_ID --confirm")
@@ -451,6 +454,10 @@ func runIngestion(ctx context.Context, args []string) error {
 			return errors.New("outbox worker startup failed")
 		}
 		return nil
+	}
+	tlsConfig, tlsErr := serverTLSConfig(os.Getenv("INGESTION_TLS_MODE"), os.Getenv("INGESTION_TLS_CERT_FILE"), os.Getenv("INGESTION_TLS_KEY_FILE"))
+	if tlsErr != nil {
+		return tlsErr
 	}
 	var captureErr error
 	outboxCapture, captureErr = configuredOutboxCapture()
@@ -524,6 +531,7 @@ func runIngestion(ctx context.Context, args []string) error {
 	server := &http.Server{
 		Addr: ":" + port,
 		Handler: newMux(),
+		TLSConfig: tlsConfig,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 15 * time.Second,
 		WriteTimeout: 20 * time.Second,
@@ -566,7 +574,13 @@ func runIngestion(ctx context.Context, args []string) error {
 // request contexts; enqueue remains safe even if an exceptional handler lingers.
 func serveUntilShutdown(ctx context.Context, server *http.Server, mirror *firehoseDispatcher) error {
 	serverErr := make(chan error, 1)
-	go func() { serverErr <- server.ListenAndServe() }()
+	go func() {
+		if server.TLSConfig != nil {
+			serverErr <- server.ListenAndServeTLS("", "")
+			return
+		}
+		serverErr <- server.ListenAndServe()
+	}()
 	var result error
 	select {
 	case <-ctx.Done():
