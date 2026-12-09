@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"net"
+	"net/http"
 	"os"
 	"strings"
 	"testing"
@@ -66,18 +68,49 @@ func TestIngestionStartupPostgres(t *testing.T) {
 	t.Setenv("FIREHOSE_OUTBOX_CAPTURE", "true")
 	t.Setenv("FIREHOSE_ENABLED", "false")
 	t.Setenv("PORT", "0")
-	// Exercise startup against the actual schema and role, then drain without
-	// sending external traffic. A second lifecycle proves metrics unregister.
+	// Run the real HTTP lifecycle twice with a disposable loopback client.
+	// The reserved port is released immediately before startup.
 	for i := 0; i < 2; i++ {
 		draining.Store(false)
-		ctx, cancel := context.WithCancel(context.Background())
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := listener.Addr().String()
+		port := strings.Split(addr, ":")[1]
+		if err := listener.Close(); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PORT", port)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		done := make(chan error, 1)
+		go func() { done <- runIngestion(ctx, nil) }()
+		client := &http.Client{Timeout: 300 * time.Millisecond, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+		ready := false
+		for ctx.Err() == nil {
+			resp, err := client.Get("http://" + addr + "/ready")
+			if err == nil {
+				ready = resp.StatusCode == http.StatusOK
+				resp.Body.Close()
+				if ready {
+					break
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 		cancel()
-		if err := runIngestion(ctx, nil); err != nil {
-			t.Fatal("startup/shutdown contract failed", err)
+		err = <-done
+		if !ready || err != nil {
+			t.Fatal("startup/shutdown contract failed", ready, err)
 		}
 		if !draining.Load() {
 			t.Fatal("shutdown did not enter draining state")
 		}
+	}
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	if err := runIngestion(stopped, nil); err == nil || !strings.Contains(err.Error(), "startup canceled") {
+		t.Fatal("canceled startup accepted", err)
 	}
 	t.Setenv("FIREHOSE_OUTBOX_CAPTURE", "false")
 	t.Setenv("FIREHOSE_ENABLED", "true")
