@@ -44,10 +44,12 @@ def evaluate(binary, case, env):
         proc = subprocess.run([str(binary)], input=payload, text=True,
                               capture_output=True, timeout=5, check=True, env=env)
         score = json.loads(proc.stdout)
-        valid = (score["contract_version"] == 2
-                 and score["drift_detected"] is shifted
-                 and math.isfinite(score["psi"]) and score["psi"] >= 0
-                 and 0 <= score["ks_stat"] <= 1)
+        valid = all((
+            score["contract_version"] == 2,
+            score["drift_detected"] is shifted,
+            math.isfinite(score["psi"]) and score["psi"] >= 0,
+            0 <= score["ks_stat"] <= 1,
+        ))
         if not valid:
             return None
     except (subprocess.SubprocessError, OSError, ValueError, KeyError, TypeError):
@@ -74,8 +76,10 @@ def scenario(binary, bins, workers, iterations, seed, env):
         "throughput_successes_s": len(successful) / elapsed,
         "latency_ms": {name: percentile(successful, fraction) if successful else None
                        for name, fraction in (("p50", .5), ("p95", .95), ("p99", .99))},
-        "child_cpu_seconds": (after.ru_utime - before.ru_utime
-                              + after.ru_stime - before.ru_stime),
+        "child_cpu_seconds": sum((
+            after.ru_utime - before.ru_utime,
+            after.ru_stime - before.ru_stime,
+        )),
         "child_peak_rss_kib_cumulative": after.ru_maxrss,
     }
 
