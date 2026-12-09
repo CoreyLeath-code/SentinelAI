@@ -19,7 +19,7 @@ import psycopg2
 from psycopg2.extras import Json
 from starlette.responses import JSONResponse, Response
 
-app = FastAPI(title="SentinelAI Drift Engine", version="2.0.0")
+app = FastAPI(title="SentinelAI Drift Engine", version="2.0.0", docs_url=None, redoc_url=None, openapi_url=None)
 MAX_BINS = 4096
 MAX_BODY_BYTES = 1024 * 1024
 BINARY = os.path.join(os.path.dirname(__file__), "drift_engine")
