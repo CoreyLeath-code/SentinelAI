@@ -428,10 +428,10 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 | 3. Ingestion, persistence and resilience | P0 | Complete (reference CI) |
 | 4. Operational monitoring and incident management | P1 | Complete (reference CI) |
 | 5. Deployment and recovery | P1 | In progress (live cloud validation pending) |
-| 6. Performance and quality evidence | P1 | In progress (full soak pending) |
+| 6. Performance and quality evidence | P1 | Complete (scoped reference CI) |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Current priority:** Phase 6 — enforce the measured 80% aggregate Go coverage target and validate the full-duration ingestion soak. Phase 2 security remediation and Phase 5 live cloud validation remain open release gates. See the roadmap for linked evidence.
+**Current priority:** Phase 2 — resolve remaining supply-chain and service-boundary security release blockers. Phase 6 passed scoped reference acceptance (180,000 events persisted in 30 minutes, 82.83% combined Go statement coverage). Phase 5 live cloud validation and Phase 7 release gates remain open. See the roadmap for linked evidence.
 
 ---
 
