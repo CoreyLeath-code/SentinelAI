@@ -52,8 +52,9 @@ def verify_delivery(record, commit, hashes, now=None):
         require(type(delivery.get(key)) is int and delivery[key] > 0, "invalid delivery count")
     require(delivery["objects"] <= 10, "invalid object count")
     cleanup = record.get("cleanup")
-    require(isinstance(cleanup, dict) and cleanup.get("terraform_state_empty") is True and
-            cleanup.get("remote_absence_verified") is True, "incomplete cleanup")
+    require(isinstance(cleanup, dict), "incomplete cleanup")
+    require(cleanup.get("terraform_state_empty") is True, "incomplete cleanup")
+    require(cleanup.get("remote_absence_verified") is True, "incomplete cleanup")
     require(record.get("eks_identity_verified") is False, "direct PUT evidence cannot certify EKS identity")
     require(isinstance(hashes, dict) and bool(hashes) and record.get("terraform_sha256") == hashes,
             "Terraform source hashes mismatch")
