@@ -40,9 +40,10 @@ chmod 644 "$base/ca/ca.crt" "$base"/{drift,guard}/tls.crt
 docker compose up --build --wait --wait-timeout 180 ingestion-load-balancer ai-api-gateway prometheus streamlit-dashboard
 if [[ "${TEST_INGESTION_BACKEND_TLS:-false}" == true ]]; then
   docker compose exec -T ingestion-service /app/sentinel-ingestion tls-ready
-  curl --fail --silent --show-error --cacert nginx/api-tls/tls.crt https://localhost:8080/ready
+  curl --retry 5 --retry-connrefused --fail --silent --show-error --cacert nginx/api-tls/tls.crt https://localhost:8080/ready
   test "$(curl --silent --cacert nginx/api-tls/tls.crt -o /dev/null -w '%{http_code}' -X POST https://localhost:8080/log -d '{}')" = 401
   test "$(curl --silent --cacert nginx/api-tls/tls.crt -o /dev/null -w '%{http_code}' -X POST https://localhost:8080/log -H "Authorization: Bearer $INGESTION_BEARER_TOKEN" -H 'Content-Type: application/json' -d '{"event_id":"backend-tls-ci","model_id":"ci","latency_ms":1,"status":"ok"}')" = 202
+  docker compose exec -T postgres psql -X -U sentinel -d sentinel -v ON_ERROR_STOP=1 -Atc "SELECT count(*) FROM inference_logs WHERE event_id='backend-tls-ci'" | grep -qx 1
   test "$(curl --silent --cacert nginx/api-tls/tls.crt -o /dev/null -w '%{http_code}' https://localhost:8080/metrics)" = 404
   docker compose exec -T streamlit-dashboard python - <<'PY'
 import os
