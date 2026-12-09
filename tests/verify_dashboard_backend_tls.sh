@@ -43,7 +43,7 @@ test "$(curl --silent --cacert "$ca" -o /dev/null -w '%{http_code}' --user opera
 curl --fail --silent --cacert "$ca" --user "operator:$password" "$edge/" > /dev/null
 test -z "$(docker port "$(docker compose ps -q streamlit-dashboard)")"
 # Check from the edge gateway's network namespace that only the TLS proxy is reachable.
-docker compose exec -T dashboard-gateway sh -ec 'if nc -z -w 2 streamlit-dashboard 8502; then exit 1; fi'
+docker compose exec -T dashboard-gateway sh -ec 'nc -z -w 2 streamlit-dashboard 8501; if nc -z -w 2 streamlit-dashboard 8502; then exit 1; fi'
 # Exercise a genuine authenticated WebSocket upgrade, without weakening origin policy.
 python3 - <<'PY'
 import base64
