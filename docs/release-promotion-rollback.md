@@ -37,3 +37,13 @@ Populate before declaring the release complete:
 - Known limitations, environment scope and owner sign-off:
 
 Empty fields do not count as passing evidence. Reference CI is not a production certification. The release has not yet been published.
+
+## Offline release evidence verification
+
+The release workflow now validates the assembled evidence before creating the GitHub Release. To repeat the check, place the source archive, its checksum and release-gates.json in a directory, and place the twelve service manifest/scan/SBOM files in its image-evidence subdirectory (GitHub Release assets are flat, so reconstruct that layout). From the matching reviewed source checkout run:
+
+```bash
+python3 -m scripts.verify_release_bundle ./downloaded-release --tag v0.2.0 --commit "$APPROVED_SOURCE_SHA" --repository CoreyLeath-code/SentinelAI
+```
+
+The verifier requires the exact expected repository, commit, eleven successful workflow records, versioned registry names, immutable digests, scan/SBOM checksums, valid CycloneDX inventory and zero unresolved HIGH/CRITICAL findings. The archive checksum uses a portable basename. This detects missing, inconsistent or corrupted evidence; it is not an independent signature or registry verification. Obtain trusted release evidence and separately verify the registry digests and deployment rollback. The tag-only verification path has not yet executed; ordinary CI tests use synthetic bundles.
