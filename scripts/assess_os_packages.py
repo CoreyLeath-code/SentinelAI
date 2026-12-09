@@ -48,7 +48,7 @@ def candidates(report, inventory):
 
 def run(image, *args):
     return subprocess.run(
-        ["docker", "run", "--rm", "--network", "none", "--read-only",
+        ["docker", "run", "--rm", "--pull=never", "--network", "none", "--read-only",
          "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
          "--user", "0:0", "--env", "LC_ALL=C", "--entrypoint", args[0],
          image, *args[1:]],
