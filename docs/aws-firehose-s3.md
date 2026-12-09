@@ -121,3 +121,21 @@ For an existing commercial AWS EKS cluster with an IAM OIDC provider in the same
 After separately provisioning the database worker role, verified TLS connection secret and CA secret, render the optional helm/sentinel-outbox chart using the outbox_irsa_role_arn Terraform output, immutable ingestion image digest, region and stream name. Provide approved host-only database and private STS/Firehose endpoint CIDRs, and ensure private endpoint DNS resolves correctly. The chart uses a dedicated annotated ServiceAccount, one restricted worker Deployment and a deny-ingress NetworkPolicy allowing only DNS, PostgreSQL and HTTPS to explicit endpoints. It disables metadata credential lookup and does not inject AWS access keys. The EKS IRSA admission webhook must inject the projected web identity token and role environment; verify this in the real cluster. Install separately from the core chart; capture remains disabled in the default core deployment. Do not enable capture until the worker and destination have been validated. Keep namespace creation/label permissions restricted.
 
 The offline contracts validate the role trust and rendered worker configuration; they do not prove successful STS assumption, private endpoint connectivity or actual Firehose delivery. No AWS resources are created by ordinary CI. Live opt-in delivery, cleanup verification and measured performance remain separate acceptance gates.
+
+
+## Explicitly opted-in disposable AWS delivery rehearsal
+
+This command is intentionally not called by ordinary CI. Use a dedicated sandbox AWS account, short-lived credentials, a reviewed checkout, AWS CLI v2 and Terraform 1.13.3. Obtain explicit cost approval, configure an account budget and review service quotas before executing. The test creates a fresh random-named stack in us-east-1 (including the existing module's ECR repository); it checks the caller account and a create-only allowlisted plan of 14 resources, and publishes one small synthetic record. It accepts only the generated destination bucket and stream. No production event, existing Terraform state, shared bucket or existing EKS role is used.
+
+```bash
+python3 scripts/drill_aws_delivery.py \
+  --account YOUR_12_DIGIT_SANDBOX_ACCOUNT_ID \
+  --work-directory /protected/new-smoke-state-directory \
+  --accept-aws-charges
+```
+
+The harness checks active direct-PUT stream encryption, the encrypted PutRecord response, destination and GZIP format, S3 SSE-S3 metadata and exact synthetic record contents. It bounds object count and decompressed size, polling to five minutes (individual CLI calls have separate timeouts), and Terraform operations with explicit deadlines. AWS service fees, retries, delayed delivery and failed cleanup are not a guaranteed dollar cap. Do not run unattended or against an account containing production resources.
+
+After apply starts, the harness attempts Terraform destroy in a finally block and checks for an empty Terraform state, including on delivery or partial apply failure. Force-destroy is enabled only for the newly planned disposable bucket; no existing state is reused. The local directory is deliberately retained even on success. If cleanup fails or the process is interrupted, inspect its state and the AWS console in the verified account, retry the reviewed destroy command using the original project and variables, and independently confirm that the stream, bucket (including versions), IAM roles/policies, log group and ECR repository are absent. Retain the state until verification, and protect it as sensitive data. An empty Terraform state is not independent proof that every remote resource is gone. Never delete unfamiliar resources to recover a failed test.
+
+The offline tests exercise the plan guard, encryption/payload checks, successful and failed delivery cleanup and partial-apply cleanup without AWS credentials. They do not execute a real deployment, evaluate real IAM enforcement, prove EKS token assumption or verify remote deletion. Record real cloud results separately only after authorized execution.
