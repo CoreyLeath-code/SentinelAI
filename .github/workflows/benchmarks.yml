@@ -96,9 +96,10 @@ jobs:
       GF_ADMIN_PASSWORD: ci-only-not-used
       INGESTION_AUTH_MODE: required
       INGESTION_BEARER_TOKEN: ci-only-load-ingestion-token-123456789
-      INGESTION_DB_PASSWORD: ci-only-load-ingestion-db-password
-      GUARD_DB_PASSWORD: ci-only-load-guard-db-password
-      DASHBOARD_DB_PASSWORD: ci-only-load-dashboard-db-password
+      # Synthetic test fixtures matching the existing isolated resilience workflow.
+      INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
+      GUARD_DB_PASSWORD: "b2222222222222222222222222222222"
+      DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
       FIREHOSE_ENABLED: "false"
       FIREHOSE_OUTBOX_CAPTURE: "false"
       WAREHOUSE_MODE: postgres
@@ -121,6 +122,11 @@ jobs:
           exit 1
       - name: Measure baseline, stress, recovery and exact warehouse persistence
         run: python benchmarks/run_ingestion_load.py --disposable-local-stack --output ingestion-load-results.json
+      - name: Capture startup and benchmark diagnostics on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml ps -a
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml logs --no-color --tail=100 database-role-provisioner ingestion-service ingestion-load-balancer
       - name: Capture disposable stack resource snapshot
         if: always()
         run: |
