@@ -28,7 +28,8 @@ for profile in default alternate; do
   tag="sentinelai-base-comparison:$profile"
   docker build --build-arg "PYTHON_RUNTIME_BASE=$base" -t "$tag" "./$service"
   docker image inspect "$tag" --format '{{.Id}}' > "$dir/image-id.txt"
-  docker run --rm --network none --entrypoint sh "$tag" -c 'cat /etc/os-release; python --version; python -m pip check' > "$dir/runtime.txt"
+  docker run --rm --network none --entrypoint sh "$tag" -c 'cat /etc/os-release; python --version; ! command -v pip && ! command -v pip3' > "$dir/runtime.txt"
+  docker run --rm --network none --entrypoint python "$tag" -c 'from importlib.util import find_spec; assert all(find_spec(n) is None for n in ("pip", "setuptools", "wheel", "pkg_resources"))' >> "$dir/runtime.txt"
   case "$service" in
     drift-engine)
       docker run --rm --network none --entrypoint python "$tag" -c 'import fastapi, uvicorn, psycopg2, server; import subprocess; subprocess.run(["ldd", "/app/drift_engine"], check=True)' >> "$dir/runtime.txt"

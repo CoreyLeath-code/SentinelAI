@@ -60,11 +60,10 @@ jobs:
           persist-credentials: false
       - name: Build application image
         run: docker build -t sentinelai-audit:local "./${{ matrix.service }}"
-      - name: Assert build-only packaging tools absent from exact runtime image
+      - name: Assert pip and build-only packaging tools absent from exact runtime image
         if: matrix.service != 'ingestion-service'
         run: |
-          docker run --rm --network none --entrypoint python sentinelai-audit:local -m pip check
-          docker run --rm --network none --entrypoint python sentinelai-audit:local -c 'from importlib.metadata import distributions; from importlib.util import find_spec; names = {d.metadata["Name"].lower() for d in distributions() if d.metadata["Name"]}; assert not names.intersection({"setuptools", "wheel"}); assert all(find_spec(n) is None for n in ("setuptools", "wheel", "pkg_resources"))'
+          docker run --rm --network none --entrypoint python sentinelai-audit:local -c 'from importlib.metadata import distributions; from importlib.util import find_spec; names = {d.metadata["Name"].lower() for d in distributions() if d.metadata["Name"]}; assert not names.intersection({"pip", "setuptools", "wheel"}); assert all(find_spec(n) is None for n in ("pip", "setuptools", "wheel", "pkg_resources"))'
       - name: Inspect Python packaging metadata in exact built image
         if: matrix.service != 'ingestion-service'
         run: |
