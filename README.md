@@ -425,13 +425,13 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 |---|---|---|
 | 1. Drift engine correctness and API contract | P0 | Complete (CI verified) |
 | 2. Secure service boundaries and supply chain | P0 | In progress |
-| 3. Ingestion, persistence and resilience | P0 | Planned |
-| 4. Operational monitoring and incident management | P1 | Planned |
-| 5. Deployment and recovery | P1 | Planned |
-| 6. Performance and quality evidence | P1 | Planned |
+| 3. Ingestion, persistence and resilience | P0 | Complete (reference CI) |
+| 4. Operational monitoring and incident management | P1 | Complete (reference CI) |
+| 5. Deployment and recovery | P1 | In progress (live cloud validation pending) |
+| 6. Performance and quality evidence | P1 | In progress (full soak pending) |
 | 7. Release validation and publication | P0 release gate | Planned |
 
-**Next priority:** Phase 2 — verify remaining Python packaging remediation, evaluate unresolved base OS findings and complete remaining TLS, database roles and network isolation. See the roadmap for verified Phase 1 evidence.
+**Current priority:** Phase 6 — enforce the measured 80% aggregate Go coverage target and validate the full-duration ingestion soak. Phase 2 security remediation and Phase 5 live cloud validation remain open release gates. See the roadmap for linked evidence.
 
 ---
 
