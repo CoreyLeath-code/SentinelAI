@@ -31,3 +31,19 @@ The offline research harness fits two independent threshold pairs, for 128 and 1
 A separate set of three new evaluation seeds produces 600 paired comparisons using five fixed distribution families. Neither the original quality evaluation seeds nor the new evaluation seeds are used for threshold fitting. Both fixed and fitted threshold predictions are evaluated on the same windows using the real native CLI, with Python parity checks. The output contains the fitted thresholds, confusion metrics, Wilson intervals, raw evaluation histograms and commit/binary identity. Weak-shift misses and false alarms are reported even if calibration performs worse; no accuracy improvement is presumed. The CI gate checks protocol completeness, native/reference agreement and disjoint-support positive controls.
 
 These thresholds apply only to the studied synthetic null distribution, binning and equal-sized windows. Production input weights may not be counts, and unequal or unknown window sizes are outside this protocol. The study makes no changes to service defaults, native decision semantics, alert routing or deployed policies. A production policy would require independently representative data, explicit sample-count semantics, versioning, operational review and validation of other null distributions. Public seeded evaluation is reproducible, not a permanently blind holdout.
+
+
+## Verified calibration results
+
+[PR #147](https://github.com/CoreyLeath-code/SentinelAI/pull/147) merged with nine passing workflows, twenty integration jobs and five benchmark jobs. [Paired calibration evidence](https://github.com/CoreyLeath-code/SentinelAI/actions/runs/48200429239/job/147951054237), tested merge SHA `294a05931d5b6741206c046b9fcc9a3b1aa40df5`, reports 600 evaluation cases and zero native/reference discrepancies.
+
+| Metric | Fixed | Calibrated |
+| --- | ---: | ---: |
+| Precision | 88.82% | 97.74% |
+| Recall | 86.04% | 81.25% |
+| F1 | 87.41% | 88.74% |
+| False-positive rate | 43.33% | 7.50% |
+| False positives | 52 | 9 |
+| False negatives | 67 | 90 |
+
+The 95% Wilson interval for calibrated FPR is 4.00–13.64%. The nominal 5% target was not achieved on the observed pooled sample. At 128 observations, stable false alarms fell from 52/60 to 3/60 but weak-shift hits fell from 53/60 to 4/60. At 1024 observations, weak-shift hits improved from 0/60 to 31/60 while stable false alarms increased from 0/60 to 6/60. No production policy is changed. Further representative calibration and cost-sensitive review would be required.
