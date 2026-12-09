@@ -1,0 +1,38 @@
+name: Python Runtime Base Comparison
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/python-base-comparison.yml"
+      - "drift-engine/Dockerfile"
+      - "llm-guard/Dockerfile"
+      - "streamlit-dashboard/Dockerfile"
+      - "scripts/compare_python_base.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Compare Python runtime (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [drift-engine, llm-guard, streamlit-dashboard]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Resolve official alternate base, build and scan
+        run: bash scripts/compare_python_base.sh "${{ matrix.service }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: python-base-comparison-${{ matrix.service }}
+          path: comparison/
+          if-no-files-found: error
+          retention-days: 14

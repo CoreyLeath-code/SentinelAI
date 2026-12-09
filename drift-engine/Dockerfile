@@ -1,3 +1,4 @@
+ARG PYTHON_RUNTIME_BASE=python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 # drift-engine — multi-stage: build C++ binary, then run Python HTTP server
 FROM gcc:12@sha256:f5f15b28d5621396c6b42f7266a61edb60669d19c801b72cc8e0cc2dc0b7dfa8 AS cpp-builder
 WORKDIR /app
@@ -5,7 +6,7 @@ COPY drift_engine.cpp .
 RUN g++ -O2 -std=c++17 -o drift_engine drift_engine.cpp
 
 # ── Python runtime ──────────────────────────────────────────────────────────
-FROM python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+FROM ${PYTHON_RUNTIME_BASE}
 RUN apt-get update \
     && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
