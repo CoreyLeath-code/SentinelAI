@@ -1,10 +1,11 @@
 """Offline contracts for the opt-in AWS delivery rehearsal."""
 import gzip
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from scripts import drill_aws_delivery as drill
 
@@ -81,9 +82,9 @@ class DeliveryDrillTests(unittest.TestCase):
                 smoke = Mock(side_effect=failure)
                 if failure:
                     with self.assertRaisesRegex(RuntimeError, "delivery failed"):
-                        drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke)
+                        drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke, Mock(), Mock())
                 else:
-                    drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke)
+                    drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke, Mock(), Mock())
                 operations = [call.args[0][1] for call in run.call_args_list]
                 self.assertEqual(operations, ["init", "plan", "show", "apply", "destroy", "state"])
                 self.assertIn("telemetry_bucket_force_destroy=true", run.call_args_list[4].args[0])
@@ -94,7 +95,7 @@ class DeliveryDrillTests(unittest.TestCase):
             run = Mock(side_effect=["", "", plan_json(), RuntimeError("apply failed"), "", ""])
             smoke = Mock()
             with self.assertRaisesRegex(RuntimeError, "apply failed"):
-                drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke)
+                drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke, Mock(), Mock())
             smoke.assert_not_called()
             self.assertEqual(run.call_args_list[4].args[0][1], "destroy")
 
@@ -102,7 +103,26 @@ class DeliveryDrillTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             run = Mock(side_effect=["", "", plan_json(), "", "", "aws_s3_bucket.sentinel_logs"])
             with self.assertRaisesRegex(RuntimeError, "resources remain"):
-                drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, Mock())
+                drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, Mock(), Mock(), Mock())
+
+    def test_remote_cleanup_fails_closed(self):
+        missing_stream = subprocess.CalledProcessError(254, [], stderr="(ResourceNotFoundException)")
+        missing_bucket = subprocess.CalledProcessError(254, [], stderr="(404)")
+        with patch.object(drill, "aws", side_effect=[missing_stream, missing_bucket]):
+            drill.verify_remote_cleanup(Path("."), ACCOUNT, PROJECT)
+        for result in ({}, subprocess.CalledProcessError(254, [], stderr="(403)")):
+            with patch.object(drill, "aws", side_effect=[result]):
+                with self.assertRaises(RuntimeError):
+                    drill.verify_remote_cleanup(Path("."), ACCOUNT, PROJECT)
+
+    def test_changed_identity_blocks_destroy(self):
+        run = Mock(side_effect=["", "", plan_json(), ""])
+        identity = Mock(side_effect=[None, RuntimeError("AWS account mismatch")])
+        remote = Mock()
+        with self.assertRaisesRegex(RuntimeError, "AWS account mismatch"):
+            drill.lifecycle(Path("."), ACCOUNT, PROJECT, run, Mock(), identity, remote)
+        self.assertEqual(run.call_count, 4)
+        remote.assert_not_called()
 
     def test_reject_non_disposable_project(self):
         run = Mock()
