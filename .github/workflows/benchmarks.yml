@@ -84,3 +84,66 @@ jobs:
           path: native-benchmark-results.json
           if-no-files-found: error
           retention-days: 30
+
+  ingestion-http-benchmark:
+    name: Authenticated HTTP ingestion and warehouse load
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: sentinel-load-ci
+      POSTGRES_PASSWORD: ci-only-load-admin-password
+      DATABASE_URL: postgres://sentinel:ci-only-load-admin-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_AUTH_MODE: required
+      INGESTION_BEARER_TOKEN: ci-only-load-ingestion-token-123456789
+      # Synthetic test fixtures matching the existing isolated resilience workflow.
+      INGESTION_DB_PASSWORD: "a1111111111111111111111111111111"
+      GUARD_DB_PASSWORD: "b2222222222222222222222222222222"
+      DASHBOARD_DB_PASSWORD: "c3333333333333333333333333333333"
+      FIREHOSE_ENABLED: "false"
+      FIREHOSE_OUTBOX_CAPTURE: "false"
+      WAREHOUSE_MODE: postgres
+      SENTINELAI_BIND_ADDRESS: 127.0.0.1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Start isolated warehouse and three scoped ingestion replicas
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up -d --wait postgres
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml up --build --wait --wait-timeout 180 --scale ingestion-service=3 ingestion-load-balancer
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/ready; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Measure baseline, stress, recovery and exact warehouse persistence
+        run: python benchmarks/run_ingestion_load.py --disposable-local-stack --output ingestion-load-results.json
+      - name: Capture startup and benchmark diagnostics on failure
+        if: failure()
+        run: |
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml ps -a
+          docker compose -f docker-compose.yml -f docker-compose.database-roles.yml logs --no-color --tail=100 database-role-provisioner ingestion-service ingestion-load-balancer
+      - name: Capture disposable stack resource snapshot
+        if: always()
+        run: |
+          ids="$(docker compose -f docker-compose.yml -f docker-compose.database-roles.yml ps -q)"
+          if [ -n "$ids" ]; then
+            docker stats --no-stream --format '{{json .}}' $ids > ingestion-load-resource-snapshot.jsonl
+          fi
+      - name: Upload load and persistence evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinelai-ingestion-load-${{ github.sha }}
+          path: |
+            ingestion-load-results.json
+            ingestion-load-resource-snapshot.jsonl
+          if-no-files-found: error
+          retention-days: 30
+      - name: Destroy isolated stack
+        if: always()
+        run: docker compose -f docker-compose.yml -f docker-compose.database-roles.yml down --volumes
