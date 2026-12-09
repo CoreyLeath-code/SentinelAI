@@ -525,6 +525,25 @@ jobs:
       - name: Verify backend TLS identity, rejection and monitoring
         run: bash tests/verify_ai_backend_tls.sh
 
+  ingestion-backend-tls:
+    name: Verified ingestion backend TLS contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      TEST_INGESTION_BACKEND_TLS: "true"
+      POSTGRES_PASSWORD: ci-only-local-password
+      DATABASE_URL: postgres://sentinel:ci-only-local-password@postgres:5432/sentinel?sslmode=disable
+      GF_ADMIN_PASSWORD: ci-only-not-used
+      INGESTION_BEARER_TOKEN: "ci-ingestion-only-token-000000000000"
+      DRIFT_BEARER_TOKEN: "ci-drift-only-token-000000000000000"
+      GUARD_BEARER_TOKEN: "ci-guard-only-token-000000000000000"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4, verified CI resolution
+        with:
+          persist-credentials: false
+      - name: Verify all three API backends over TLS
+        run: bash tests/verify_ai_backend_tls.sh
+
   postgres-tls:
     name: PostgreSQL verified TLS contract
     runs-on: ubuntu-latest
