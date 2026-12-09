@@ -1,0 +1,39 @@
+# Release promotion and rollback runbook
+
+The v0.2.0 release remains blocked until the [production roadmap](../PRODUCTION_ROADMAP.md) acceptance criteria, exact-source CI gates, enforcing security scans and live cloud acceptance are satisfied. This runbook does not authorize spending, deployment or tag creation.
+
+## Pre-promotion record
+
+For the proposed commit, retain the maintainer approval, PR review, successful main workflow run IDs, test artifacts, scan reports, previous compatible source commit and four immutable application image references. Record the supporting infrastructure image references, migration ledger version, configuration revision (redacted), backup checksum and tested recovery objectives. Do not fabricate missing digest references or use latest tags.
+
+For an existing v0.1.1 deployment, independently recover its actual deployed digest and configuration records. The historical source tag is known, but a complete verified four-image registry set for it has not been established. If rollback artifacts or schema compatibility cannot be verified, stop and prepare a tested recovery plan before upgrading.
+
+## Promotion procedure
+
+1. Confirm the clean approved main commit, completed roadmap items, latest successful exact-source runs and absence of unresolved HIGH/CRITICAL image findings. Confirm approved AWS/EKS evidence separately.
+2. Review the candidate changelog and version-specific notes. Verify the target tag does not already exist. Only the maintainer may authorize creating and pushing a new annotated release tag.
+3. Inspect the tag workflow. It must build, scan and transfer the four exact candidate images, validate their identities and run a no-rebuild integration smoke before any registry promotion. Verify the post-promotion smoke by registry digest before GitHub Release creation.
+4. Download release evidence and verify the source archive checksum using sha256sum -c from the downloaded artifact directory (or the documented archive path). Verify all four service manifests, immutable registry digests, source commit, SBOMs, vulnerability inventories and release workflow evidence. Record the actual tag, asset URLs and verification timestamp.
+5. In an authorized disposable staging environment, exercise the documented deployment, authenticated operations, private network checks, backup/restore and rollback on the approved configuration. Do not use production data for the rehearsal.
+
+## Failure recovery
+
+If an image or publication job fails, stop promotion and retain the candidate and registry evidence. Some version tags may already have been written because publishing four images is not atomic. Do not force-push a tag, replace a mismatched version image or advance moving aliases. Reconcile each existing version reference with the exact approved candidate image identity and digest; retry only with an identical verified candidate and successful prerequisite gates. If the source or candidate changes, use a new reviewed version instead of rewriting history.
+
+If staging or deployment fails, stop traffic promotion and pause new writes where the approved recovery plan requires it. Restore the previous known-good configuration and immutable images, use the documented atomic Helm rollback where applicable, and verify readiness, authenticated persistence, metrics, isolation and operator-visible recovery. Never assume application rollback reverses migrations. If backward compatibility is absent, use a separately authorized isolated database restore and reconciliation plan, not an overwrite of a live warehouse. Record elapsed recovery time, lost/reconciled data and incident follow-up.
+
+## Release acceptance record
+
+Populate before declaring the release complete:
+
+- Tag, exact source commit, release URL and approval:
+- Exact-source workflow IDs/attempts and source archive checksum:
+- Ingestion, drift, Guard and dashboard immutable digest references:
+- Per-image SBOM, enforcing vulnerability report and image-ID verification:
+- Candidate and registry digest smoke run IDs:
+- Prior compatible source/configuration/image set and tested rollback evidence:
+- Migration ledger version, backup checksum, restore verification and recovery objectives:
+- Approved AWS account acceptance and workload identity/delivery/cleanup evidence:
+- Known limitations, environment scope and owner sign-off:
+
+Empty fields do not count as passing evidence. Reference CI is not a production certification. The release has not yet been published.
