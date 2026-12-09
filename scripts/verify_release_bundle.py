@@ -6,8 +6,8 @@ import json
 import re
 from pathlib import Path
 
-from check_image_vulnerabilities import findings
-from check_release_workflows import REQUIRED
+from scripts.check_image_vulnerabilities import findings
+from scripts.check_release_workflows import REQUIRED
 
 SERVICES = ("ingestion-service", "drift-engine", "llm-guard", "streamlit-dashboard")
 SHA = re.compile(r"[0-9a-f]{40}")
