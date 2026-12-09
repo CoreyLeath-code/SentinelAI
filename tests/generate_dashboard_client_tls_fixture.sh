@@ -17,7 +17,7 @@ for name in tls untrusted; do
     key="$RUNNER_TEMP/dashboard-client-ca.key"
   else
     ca="$base/ca/ca.crt"
-    key="$RUNNER_TEMP/dashboard-ca.key"
+    key="${DASHBOARD_SERVER_CA_KEY:-$RUNNER_TEMP/dashboard-ca.key}"
   fi
   openssl x509 -req -in "$RUNNER_TEMP/dashboard-client-$name.csr" -CA "$ca" -CAkey "$key" \
     -CAcreateserial -days 1 -extfile "$RUNNER_TEMP/dashboard-client.ext" \
