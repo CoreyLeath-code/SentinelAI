@@ -54,7 +54,7 @@ for env in ("DRIFT_ENGINE_URL", "LLM_GUARD_URL"):
     else:
         raise AssertionError("plaintext unexpectedly accepted")
     try:
-        requests.get(url + "/health", verify=True, timeout=5)
+        requests.get(url + "/health", verify=requests.certs.where(), timeout=5)
     except requests.exceptions.SSLError:
         pass
     else:
@@ -69,8 +69,22 @@ for attempt in $(seq 1 30); do
   test "$attempt" -lt 30
   sleep 2
 done
-# A wrong expected backend hostname must fail at the gateway rather than fall back.
-docker compose exec -T ai-api-gateway nginx -T 2>&1 | grep -q 'proxy_ssl_verify on;'
+# Verify the running gateway configuration, then deliberately change the expected name.
+config=$(docker compose exec -T ai-api-gateway nginx -T 2>&1)
+grep -Fq 'proxy_ssl_verify on;' <<< "$config"
+cp nginx/ai-api-backend-tls.conf "$RUNNER_TEMP/ai-api-backend-tls.original"
+sed 's/proxy_ssl_name drift-engine;/proxy_ssl_name wrong.invalid;/' "$RUNNER_TEMP/ai-api-backend-tls.original" > nginx/ai-api-backend-tls.conf
+docker compose exec -T ai-api-gateway nginx -s reload
+for attempt in $(seq 1 15); do
+  if test "$(curl --silent --cacert nginx/api-tls/tls.crt -o /dev/null -w '%{http_code}' https://localhost:7070/health)" = 502; then
+    echo 'Gateway refused wrong backend hostname'
+    break
+  fi
+  test "$attempt" -lt 15
+  sleep 1
+done
+cat "$RUNNER_TEMP/ai-api-backend-tls.original" > nginx/ai-api-backend-tls.conf
+docker compose exec -T ai-api-gateway nginx -s reload
 # Test certificate identity verification directly using the same CA and actual backend.
 docker compose exec -T drift-engine python - <<'PY'
 import socket
