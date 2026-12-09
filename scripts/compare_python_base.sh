@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Diagnostic only: never publish or select an alternative image automatically.
+set -euo pipefail
+service="${1:?service required}"
+case "$service" in drift-engine|llm-guard|streamlit-dashboard) ;; *) exit 2 ;; esac
+mkdir -p comparison
+scanner='aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
+default='python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34'
+alternate='python:3.11-slim-bookworm'
+docker pull "$alternate"
+resolved="$(docker image inspect "$alternate" --format '{{index .RepoDigests 0}}')"
+[[ "$resolved" =~ ^(python|docker.io/library/python)@sha256:[a-f0-9]{64}$ ]]
+printf '%s\n' "$resolved" > comparison/alternate-base.txt
+docker pull "$scanner"
+cache="$(mktemp -d)"
+trap 'rm -rf "$cache"' EXIT
+# One vulnerability database snapshot for both comparisons.
+docker run --rm -v "$cache:/root/.cache/trivy" "$scanner" image --download-db-only
+for profile in default alternate; do
+  base="$default"
+  if [[ "$profile" == alternate ]]; then base="$resolved"; fi
+  dir="comparison/$profile"
+  mkdir -p "$dir"
+  printf '%s\n' "$base" > "$dir/base.txt"
+  tag="sentinelai-base-comparison:$profile"
+  docker build --build-arg "PYTHON_RUNTIME_BASE=$base" -t "$tag" "./$service"
+  docker image inspect "$tag" --format '{{.Id}}' > "$dir/image-id.txt"
+  docker run --rm --network none --entrypoint sh "$tag" -c 'cat /etc/os-release; python --version; python -m pip check' > "$dir/runtime.txt"
+  case "$service" in
+    drift-engine)
+      docker run --rm --network none --entrypoint python "$tag" -c 'import fastapi, uvicorn, psycopg2, server; import subprocess; subprocess.run(["ldd", "/app/drift_engine"], check=True)' >> "$dir/runtime.txt"
+      ;;
+    llm-guard)
+      docker run --rm --network none --entrypoint python "$tag" -c 'import fastapi, uvicorn, requests, psycopg2, app' >> "$dir/runtime.txt"
+      ;;
+    streamlit-dashboard)
+      docker run --rm --network none --entrypoint python "$tag" -c 'import streamlit, pandas, psycopg2, requests' >> "$dir/runtime.txt"
+      ;;
+  esac
+  docker save "$tag" -o "$cache/image.tar"
+  docker run --rm --pull=never -v "$cache:/root/.cache/trivy" -v "$cache/image.tar:/image.tar:ro" \
+    -v "$PWD/$dir:/scan" "$scanner" image --input /image.tar --skip-db-update --scanners vuln \
+    --severity HIGH,CRITICAL --list-all-pkgs --format json --output /scan/vulnerabilities.json --exit-code 0
+  python3 scripts/check_image_vulnerabilities.py "$dir/vulnerabilities.json" | tee "$dir/findings.jsonl"
+  rm -f "$cache/image.tar"
+done
+python3 - <<'PY'
+import json
+from pathlib import Path
+from scripts.check_image_vulnerabilities import findings
+
+for profile in ("default", "alternate"):
+    root = Path("comparison") / profile
+    issues = findings(json.loads((root / "vulnerabilities.json").read_text()))
+    print(json.dumps({"profile": profile, "base": (root / "base.txt").read_text().strip(),
+                      "high": sum(x[0] == "HIGH" for x in issues),
+                      "critical": sum(x[0] == "CRITICAL" for x in issues)}))
+PY
+echo "Diagnostic comparison only; retain the existing pinned release base until review."
