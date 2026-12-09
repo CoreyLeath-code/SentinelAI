@@ -38,3 +38,6 @@ Thumbs.db
 
 # Internal backend certificates and keys (provision outside Git)
 nginx/backend-tls/
+
+# Monitoring TLS keys and generated Grafana datasource credentials
+monitoring/private/

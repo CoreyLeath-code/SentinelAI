@@ -1164,3 +1164,14 @@ jobs:
           bash -n tests/drill_warehouse_migrations.sh
       - name: Rehearse versioned upgrade, rollback and concurrent migration attempts
         run: bash tests/drill_warehouse_migrations.sh
+
+  monitoring-access:
+    name: Authenticated monitoring TLS and Grafana query contract
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify private monitoring access
+        run: bash scripts/test_monitoring_access.sh
