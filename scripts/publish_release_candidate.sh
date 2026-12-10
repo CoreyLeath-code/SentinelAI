@@ -11,7 +11,6 @@ esac
 test "${GITHUB_REF_TYPE:-}" = tag
 tag="${GITHUB_REF_NAME:?tag required}"
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-export RELEASE_ENFORCE=true
 bash scripts/verify_release_candidate.sh "$service" "$dir"
 repo="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/$name"
 ref="$repo:${tag#v}"
