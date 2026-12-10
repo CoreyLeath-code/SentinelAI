@@ -17,7 +17,7 @@ def git(checkout, *args):
     ).strip()
 
 
-def review(checkout, repository, commit, tag, delivery_path, workflow_check=check_all):
+def review(checkout, repository, commit, tag, delivery_path, workflow_check=check_all, reference_only=False):
     if not re.fullmatch(r"[a-f0-9]{40}", commit):
         raise ValueError("invalid source commit")
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
@@ -31,6 +31,8 @@ def review(checkout, repository, commit, tag, delivery_path, workflow_check=chec
         blockers.append("release tag already exists locally")
     roadmap = git(checkout, "show", f"{commit}:PRODUCTION_ROADMAP.md")
     blockers.extend(readiness_blockers(roadmap))
+    if reference_only and (tag != "v0.2.0" or "Maintainer scope decision for v0.2.0: reference release only" not in roadmap):
+        blockers.append("reference-only scope not authorized by committed roadmap for this tag")
     notes = git(checkout, "show", f"{commit}:RELEASE_NOTES_{tag}.md")
     changelog = git(checkout, "show", f"{commit}:CHANGELOG.md")
     if not notes or f"## [{tag[1:]}]" not in changelog:
@@ -40,7 +42,8 @@ def review(checkout, repository, commit, tag, delivery_path, workflow_check=chec
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         blockers.append(f"exact-source workflows: {exc}")
     if delivery_path is None:
-        blockers.append("approved live Firehose/S3 delivery and cleanup evidence missing")
+        if not reference_only:
+            blockers.append("approved live Firehose/S3 delivery and cleanup evidence missing")
     else:
         try:
             record = json.loads(delivery_path.read_text(encoding="utf-8"))
@@ -53,12 +56,16 @@ def review(checkout, repository, commit, tag, delivery_path, workflow_check=chec
         except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
             blockers.append(f"live delivery evidence rejected: {type(exc).__name__}")
     return {
+        "scope": "reference-only" if reference_only else "live-cloud",
+        "deferred_acceptance": ["Live AWS/EKS and Snowflake certification"] if reference_only else [],
         "source_commit": commit,
         "tag": tag,
         "automated_blockers": blockers,
         "manual_review_required": [
-            "Confirm trusted live delivery evidence and operator approval",
-            "Confirm EKS identity, private connectivity and workload delivery",
+            "Confirm reference-only scope and disclose unverified cloud deployments" if reference_only
+            else "Confirm trusted live delivery evidence and operator approval",
+            "Confirm optional cloud paths remain disabled until separately approved" if reference_only
+            else "Confirm EKS identity, private connectivity and workload delivery",
             "Review exact-source enforcing image scans and rollback evidence",
             "Confirm remote tag absence and maintainer release authorization",
         ],
@@ -73,9 +80,11 @@ def main():
     parser.add_argument("--commit", required=True)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--delivery-evidence", type=Path)
+    parser.add_argument("--reference-only", action="store_true", help="Use explicitly scoped v0.2.0 reference release")
     args = parser.parse_args()
     try:
-        report = review(args.checkout, args.repository, args.commit, args.tag, args.delivery_evidence)
+        report = review(args.checkout, args.repository, args.commit, args.tag, args.delivery_evidence,
+                        reference_only=args.reference_only)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Pre-tag review failed: {exc}\n")
     print(json.dumps(report, indent=2))
