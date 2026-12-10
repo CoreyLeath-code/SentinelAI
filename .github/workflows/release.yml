@@ -27,6 +27,7 @@ on:
       - "tests/test_release_workflows.py"
       - "PRODUCTION_ROADMAP.md"
       - "tests/test_release_candidate.py"
+      - "tests/test_release_transfer_policy.py"
 
 permissions:
   contents: read
