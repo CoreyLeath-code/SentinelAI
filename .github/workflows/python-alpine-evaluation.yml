@@ -1,0 +1,38 @@
+name: Alpine Python Runtime Evaluation
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - ".github/workflows/python-alpine-evaluation.yml"
+      - "docker/python-alpine-candidate.Dockerfile"
+      - "scripts/compare_alpine_runtime.sh"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: Alpine runtime evaluation (${{ matrix.service }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [drift-engine, llm-guard, streamlit-dashboard]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Validate diagnostic harness syntax
+        run: bash -n scripts/compare_alpine_runtime.sh
+      - name: Build and evaluate alternative runtime
+        run: bash scripts/compare_alpine_runtime.sh "${{ matrix.service }}"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: alpine-runtime-evidence-${{ matrix.service }}
+          path: alpine-comparison/
+          if-no-files-found: error
+          retention-days: 14
