@@ -117,23 +117,21 @@ jobs:
           sudo chown "$(id -u):$(id -g)" scan/setuptools-metadata.json
           echo "Merged filesystem scan (diagnostic only):"
           python3 scripts/check_image_vulnerabilities.py scan/rootfs-vulnerabilities.json
-      - name: Assess remaining Debian dashboard package dependencies
-        if: matrix.service == 'streamlit-dashboard'
-        run: python3 -m scripts.assess_os_packages sentinelai-audit:local scan/vulnerabilities.json scan/os-package-assessment.json
       - name: Verify Alpine runtime inventory and absence of build toolchain
-        if: matrix.service == 'drift-engine' || matrix.service == 'llm-guard'
+        if: matrix.service != 'ingestion-service'
         run: |
           docker run --rm --network none --entrypoint sh sentinelai-audit:local -c 'set -eu; . /etc/os-release; test "$ID" = alpine; apk info -v; for tool in gcc g++ make; do if command -v "$tool"; then exit 1; fi; done' > scan/alpine-packages.txt
           docker run --rm --network none --entrypoint python sentinelai-audit:local -c 'import ssl, curses, sqlite3, ctypes, readline; from importlib.util import find_spec; assert all(find_spec(n) is None for n in ("pip", "setuptools", "wheel", "pkg_resources"))'
           python3 scripts/check_image_vulnerabilities.py scan/rootfs-vulnerabilities.json --enforce
           python3 scripts/check_image_vulnerabilities.py scan/vulnerabilities.json --enforce
-      - name: Evaluate vulnerability policy and print findings
+      - name: Verify dashboard wheel build evidence and observer runtime
+        if: matrix.service == 'streamlit-dashboard'
         run: |
-          if [ "${{ inputs.enforce }}" = true ]; then
-            python3 scripts/check_image_vulnerabilities.py scan/vulnerabilities.json --enforce
-          else
-            python3 scripts/check_image_vulnerabilities.py scan/vulnerabilities.json
-          fi
+          docker run --rm --network none --entrypoint cat sentinelai-audit:local /usr/local/share/watchdog-wheel.sha256 > scan/watchdog-wheel.sha256
+          grep -Eq '^[0-9a-f]{64}  watchdog-7\.1\.1-.*\.whl$' scan/watchdog-wheel.sha256
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --tmpfs /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777 --entrypoint python sentinelai-audit:local -c 'import streamlit, pandas, psycopg2, requests, pyarrow; from importlib.metadata import version; from watchdog.observers import Observer; assert version("watchdog") == "7.1.1"; observer = Observer(); observer.start(); observer.stop(); observer.join(5); assert not observer.is_alive()'
+      - name: Enforce zero HIGH and CRITICAL findings for every application image
+        run: python3 scripts/check_image_vulnerabilities.py scan/vulnerabilities.json --enforce
       - name: Upload scan evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
