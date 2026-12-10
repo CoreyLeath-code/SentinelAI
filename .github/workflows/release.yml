@@ -7,6 +7,11 @@ on:
   pull_request:
     paths:
       - ".github/workflows/release.yml"
+      - "drift-engine/Dockerfile"
+      - "llm-guard/Dockerfile"
+      - "streamlit-dashboard/Dockerfile"
+      - "ingestion-service/Dockerfile"
+      - ".github/workflows/container-security.yml"
       - "CHANGELOG.md"
       - "RELEASE_NOTES_*.md"
       - "scripts/*release_candidate.sh"
