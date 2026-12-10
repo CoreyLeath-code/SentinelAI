@@ -25,6 +25,8 @@ def terraform_hashes(checkout, commit):
     ).splitlines()
     paths = sorted(name for name in files if re.fullmatch(r"terraform/[A-Za-z0-9_.-]+\.tf", name))
     require(bool(paths), "no tracked Terraform source at approved commit")
+    if "terraform/.terraform.lock.hcl" in files:
+        paths.append("terraform/.terraform.lock.hcl")
     return {
         Path(name).name: hashlib.sha256(subprocess.check_output(
             ["git", "-C", str(checkout), "show", f"{commit}:{name}"], timeout=15,

@@ -221,6 +221,14 @@ def lifecycle(directory, account, project, run=command, smoke=delivery,
     return result
 
 
+def staged_source_hashes(directory):
+    paths = sorted(directory.glob("*.tf"))
+    lock = directory / ".terraform.lock.hcl"
+    if lock.is_file():
+        paths.append(lock)
+    return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in paths}
+
+
 def write_evidence(directory, project, source_sha, delivery_result):
     """Write only verified completion evidence, never state or credentials."""
     require(re.fullmatch(r"[a-f0-9]{40}", source_sha), "invalid source commit")
@@ -236,8 +244,7 @@ def write_evidence(directory, project, source_sha, delivery_result):
         "completed_at": datetime.now(timezone.utc).isoformat(),
         "delivery": {key: delivery_result[key] for key in ("synthetic_records", "encrypted", "objects")},
         "cleanup": {"terraform_state_empty": True, "remote_absence_verified": True},
-        "terraform_sha256": {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                             for p in sorted(directory.glob("*.tf"))},
+        "terraform_sha256": staged_source_hashes(directory),
         "eks_identity_verified": False,
     }
     require(bool(evidence["terraform_sha256"]), "missing Terraform source evidence")
@@ -275,7 +282,7 @@ def stage_committed_terraform(checkout, commit, directory):
     for filename, data in staged.items():
         with (directory / filename).open("xb") as handle:
             handle.write(data)
-    return {name: hashlib.sha256(data).hexdigest() for name, data in staged.items() if name.endswith(".tf")}
+    return {name: hashlib.sha256(data).hexdigest() for name, data in staged.items()}
 
 
 def main():
@@ -303,7 +310,7 @@ def main():
             "reviewed committed Terraform provider lockfile required before live rehearsal")
     print(f"Disposable project: {project}; recovery state: {directory}", flush=True)
     result = lifecycle(directory, args.account, project)
-    actual_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in directory.glob("*.tf")}
+    actual_hashes = staged_source_hashes(directory)
     require(actual_hashes == expected_hashes, "Terraform source changed during rehearsal")
     write_evidence(directory, project, source_sha, result)
 

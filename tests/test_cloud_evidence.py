@@ -58,13 +58,16 @@ class CloudEvidenceTests(unittest.TestCase):
             (root / "terraform").mkdir()
             source = root / "terraform/main.tf"
             source.write_text("fixture")
-            git("add", "terraform/main.tf")
+            lock = root / "terraform/.terraform.lock.hcl"
+            lock.write_text("reviewed provider lock")
+            git("add", "terraform")
             git("commit", "-qm", "fixture")
             commit = git("rev-parse", "HEAD")
             before = terraform_hashes(root, commit)
             source.write_text("modified")
+            lock.write_text("modified provider lock")
             self.assertEqual(terraform_hashes(root, commit), before)
-            self.assertEqual(set(before), {"main.tf"})
+            self.assertEqual(set(before), {"main.tf", ".terraform.lock.hcl"})
 
 
 if __name__ == "__main__":
