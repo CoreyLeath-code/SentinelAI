@@ -1,5 +1,6 @@
 """Offline contracts for the opt-in AWS delivery rehearsal."""
 import gzip
+import hashlib
 import json
 import subprocess
 import tempfile
@@ -179,6 +180,59 @@ class DeliveryDrillTests(unittest.TestCase):
                 with self.subTest(result=result), self.assertRaises(RuntimeError):
                     drill.write_evidence(root, PROJECT, "a" * 40, result)
             self.assertFalse((root / "delivery-evidence.json").exists())
+
+    def test_stage_only_committed_terraform_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            checkout = root / "checkout"
+            checkout.mkdir()
+            destination = root / "staged"
+            destination.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(checkout), *args], text=True).strip()
+
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            terraform = checkout / "terraform"
+            terraform.mkdir()
+            source = terraform / "main.tf"
+            source.write_bytes(b"reviewed source")
+            (terraform / ".terraform.lock.hcl").write_bytes(b"reviewed lock")
+            git("add", ".")
+            git("commit", "-qm", "reviewed")
+            commit = git("rev-parse", "HEAD")
+            source.write_bytes(b"changed working tree")
+            (terraform / ".terraform.lock.hcl").write_bytes(b"changed lock")
+            (terraform / "untracked.tf").write_bytes(b"unreviewed override")
+            hashes = drill.stage_committed_terraform(checkout, commit, destination)
+            self.assertEqual(hashes, {"main.tf": hashlib.sha256(b"reviewed source").hexdigest()})
+            self.assertEqual((destination / "main.tf").read_bytes(), b"reviewed source")
+            self.assertEqual((destination / ".terraform.lock.hcl").read_bytes(), b"reviewed lock")
+            self.assertFalse((destination / "untracked.tf").exists())
+            with self.assertRaises(FileExistsError):
+                drill.stage_committed_terraform(checkout, commit, destination)
+
+    def test_reject_committed_terraform_symlink(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            destination = root / "staged"
+            destination.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(root), *args], text=True).strip()
+
+            git("init", "-q")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            (root / "terraform").mkdir()
+            (root / "terraform/main.tf").symlink_to("/outside")
+            git("add", "terraform")
+            git("commit", "-qm", "invalid source")
+            with self.assertRaisesRegex(RuntimeError, "non-regular Terraform source"):
+                drill.stage_committed_terraform(root, git("rev-parse", "HEAD"), destination)
+            self.assertEqual(list(destination.iterdir()), [])
 
     def test_reject_non_disposable_project(self):
         run = Mock()
