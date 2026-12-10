@@ -1,6 +1,6 @@
 # Release promotion and rollback runbook
 
-The v0.2.0 release remains blocked until the [production roadmap](../PRODUCTION_ROADMAP.md) acceptance criteria, exact-source CI gates, enforcing security scans and live cloud acceptance are satisfied. This runbook does not authorize spending, deployment or tag creation.
+The v0.2.0 release remains blocked until the [production roadmap](../PRODUCTION_ROADMAP.md) acceptance criteria, exact-source CI gates, enforcing security scans and reference-release acceptance are satisfied. Live AWS/EKS and Snowflake certification are deferred for this explicit v0.2.0 reference release only. This runbook does not authorize spending, deployment or tag creation.
 
 ## Pre-promotion record
 
@@ -10,7 +10,7 @@ For an existing v0.1.1 deployment, independently recover its actual deployed dig
 
 ## Promotion procedure
 
-1. Confirm the clean approved main commit, completed roadmap items, latest successful exact-source runs and absence of unresolved HIGH/CRITICAL image findings. Confirm approved AWS/EKS evidence separately.
+1. Confirm the clean approved main commit, completed roadmap items, latest successful exact-source runs and absence of unresolved HIGH/CRITICAL image findings. For v0.2.0 reference scope, explicitly record deferred live AWS/EKS and Snowflake certification; require separate evidence before enabling those deployments.
 2. Review the candidate changelog and version-specific notes. Verify the target tag does not already exist. Only the maintainer may authorize creating and pushing a new annotated release tag.
 3. Inspect the tag workflow. It must build, scan and transfer the four exact candidate images, validate their identities and run a no-rebuild integration smoke before any registry promotion. Verify the post-promotion smoke by registry digest before GitHub Release creation.
 4. Download release evidence and verify the source archive checksum using sha256sum -c from the downloaded artifact directory (or the documented archive path). Verify all four service manifests, immutable registry digests, source commit, SBOMs, vulnerability inventories and release workflow evidence. Record the actual tag, asset URLs and verification timestamp.
@@ -33,7 +33,7 @@ Populate before declaring the release complete:
 - Candidate and registry digest smoke run IDs:
 - Prior compatible source/configuration/image set and tested rollback evidence:
 - Migration ledger version, backup checksum, restore verification and recovery objectives:
-- Approved AWS account acceptance and workload identity/delivery/cleanup evidence:
+- Cloud certification status: deferred/unverified for v0.2.0 reference publication; actual AWS account acceptance and workload identity/delivery/cleanup evidence required before live deployment:
 - Known limitations, environment scope and owner sign-off:
 
 Empty fields do not count as passing evidence. Reference CI is not a production certification. The release has not yet been published.
@@ -50,7 +50,7 @@ The verifier requires the exact expected repository, commit, eleven successful w
 
 ## Bundled release preflight
 
-The readiness checker reports every incomplete Phase 1–6 checklist item and any missing minimum checklist entries in one invocation. The exact-source workflow checker also reports all failed or unavailable required workflows in one invocation, retaining its fail-closed behavior and never writing success evidence when any gate fails. Run these against the reviewed source before creating a release tag. Security scans and independently verified cloud evidence remain separate gates; neither checker substitutes for them.
+The readiness checker reports every incomplete Phase 1–6 checklist item and any missing minimum checklist entries in one invocation. The exact-source workflow checker also reports all failed or unavailable required workflows in one invocation, retaining its fail-closed behavior and never writing success evidence when any gate fails. Run these against the reviewed source before creating a release tag. Security scans remain mandatory. Independently verified cloud evidence is mandatory for live cloud certification, not for the explicitly scoped v0.2.0 reference publication.
 
 ### Exact source archive verification
 
@@ -58,7 +58,7 @@ The release bundle verifier now additionally regenerates the Git tar archive for
 
 ## Final pre-tag review
 
-From a clean approved checkout with authenticated read-only GitHub CLI access, run `python3 -m scripts.review_final_acceptance --repository CoreyLeath-code/SentinelAI --commit APPROVED_SHA --tag v0.2.0 --delivery-evidence /protected/run/delivery-evidence.json`. This command never creates tags, writes credentials, deploys resources or authorizes a release. It reports roadmap and exact-source workflow blockers, clean checkout and local tag status, version notes, and disposable delivery evidence consistency. Older delivery evidence is accepted for consistency review only when its tested commit is an ancestor and all tracked Terraform file hashes match the proposed commit; independently review changes to the harness and cloud assumptions. Verify actual live operator evidence, separate EKS workload identity and connectivity, exact-source security scans, remote tag absence, rollback evidence and explicit maintainer authorization before any promotion. A zero exit means automated checks found no blockers, not that manual review or release authorization is complete.
+From a clean approved checkout with authenticated read-only GitHub CLI access, run `python3 -m scripts.review_final_acceptance --repository CoreyLeath-code/SentinelAI --commit APPROVED_SHA --tag v0.2.0 --reference-only`. This command never creates tags, writes credentials, deploys resources or authorizes a release. It reports roadmap and exact-source workflow blockers, clean checkout and local tag status, version notes, and disposable delivery evidence consistency. Older delivery evidence is accepted for consistency review only when its tested commit is an ancestor and all tracked Terraform file hashes match the proposed commit; independently review changes to the harness and cloud assumptions. For the reference-only scope, verify the committed maintainer scope decision, exact-source security scans, remote tag absence, rollback limitations and explicit maintainer authorization before promotion. Without the explicit reference-only flag, the default preflight continues to require live delivery evidence; actual live deployment also requires separate EKS workload identity and connectivity validation. A zero exit means automated checks found no blockers, not that manual review or release authorization is complete.
 
 ## Mandatory clean release candidates
 

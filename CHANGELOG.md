@@ -24,7 +24,7 @@ All notable release-level changes to SentinelAI are documented here.
 
 ### Known limitations and release blockers
 
-- This is a planned reference release, not a published release or a production certification. All four reference application images passed enforcing HIGH/CRITICAL scans in PR #188; final exact-source scans, live AWS/EKS acceptance and deployment-specific review remain open; see [roadmap](PRODUCTION_ROADMAP.md) and [candidate notes](RELEASE_NOTES_v0.2.0.md).
+- This is a planned reference release, not a published release or a production certification. All four reference application images passed enforcing HIGH/CRITICAL scans in PR #188; final exact-source scans and publication gates remain open. Live AWS/EKS and Snowflake certification are deferred outside the reference-release scope; deployment-specific review remains mandatory; see [roadmap](PRODUCTION_ROADMAP.md) and [candidate notes](RELEASE_NOTES_v0.2.0.md).
 
 ## [0.1.1] - 2026-11-11
 

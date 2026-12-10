@@ -58,6 +58,30 @@ class FinalAcceptanceTests(unittest.TestCase):
             result = review(Path("."), REPO, SHA, TAG, evidence, Mock())
             self.assertIn("live delivery evidence rejected: ValueError", result["automated_blockers"])
 
+    @patch("scripts.review_final_acceptance.git")
+    def test_reference_scope_requires_committed_decision(self, git_call):
+        def scoped_git(root, *args):
+            result = git_fixture(root, *args)
+            if args == ("show", SHA + ":PRODUCTION_ROADMAP.md"):
+                return "Maintainer scope decision for v0.2.0: reference release only\n" + result
+            return result
+
+        git_call.side_effect = scoped_git
+        result = review(Path("."), REPO, SHA, TAG, None, Mock(), reference_only=True)
+        self.assertEqual(result["automated_blockers"], [])
+        self.assertEqual(result["scope"], "reference-only")
+        self.assertFalse(result["release_authorized"])
+        self.assertTrue(result["deferred_acceptance"])
+        strict = review(Path("."), REPO, SHA, TAG, None, Mock())
+        self.assertIn("approved live Firehose/S3 delivery and cleanup evidence missing", strict["automated_blockers"])
+        failed = review(Path("."), REPO, SHA, TAG, None, Mock(side_effect=ValueError("failed CI")),
+                        reference_only=True)
+        self.assertTrue(failed["automated_blockers"])
+        git_call.side_effect = git_fixture
+        unapproved = review(Path("."), REPO, SHA, TAG, None, Mock(), reference_only=True)
+        self.assertIn("reference-only scope not authorized by committed roadmap for this tag",
+                      unapproved["automated_blockers"])
+
     def test_invalid_source_and_tag(self):
         for commit, tag in (("main", TAG), (SHA, "latest")):
             with self.subTest(commit=commit, tag=tag), self.assertRaises(ValueError):

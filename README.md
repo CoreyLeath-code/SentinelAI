@@ -424,14 +424,14 @@ Track implementation, acceptance criteria and release evidence in [PRODUCTION_RO
 | Phase | Priority | Status |
 |---|---|---|
 | 1. Drift engine correctness and API contract | P0 | Complete (CI verified) |
-| 2. Secure service boundaries and supply chain | P0 | In progress |
+| 2. Secure service boundaries and supply chain | P0 | Complete (reference CI) |
 | 3. Ingestion, persistence and resilience | P0 | Complete (reference CI) |
 | 4. Operational monitoring and incident management | P1 | Complete (reference CI) |
-| 5. Deployment and recovery | P1 | In progress (live cloud validation pending) |
+| 5. Deployment and recovery | P1 | Complete (reference scope; live cloud certification deferred) |
 | 6. Performance and quality evidence | P1 | Complete (scoped reference CI) |
-| 7. Release validation and publication | P0 release gate | Planned |
+| 7. Release validation and publication | P0 release gate | Pending exact-source publication and verification |
 
-**Current priority:** Phase 2 — resolve remaining supply-chain and service-boundary security release blockers. Phase 6 passed scoped reference acceptance (180,000 events persisted in 30 minutes, 82.83% combined Go statement coverage). Phase 5 live cloud validation and Phase 7 release gates remain open. See the roadmap for linked evidence.
+**Current priority:** v0.2.0 reference release validation and publication. The reference application images reported zero HIGH/CRITICAL findings in the latest verified main scans; Phase 6 historical scoped evidence includes 180,000 events persisted in 30 minutes and 82.83% combined Go statement coverage. Actual AWS/EKS and Snowflake certification is separately deferred and unverified, not implied by this release. See the roadmap for linked evidence.
 
 ---
 
