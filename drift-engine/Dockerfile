@@ -1,20 +1,19 @@
-ARG PYTHON_RUNTIME_BASE=python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
+ARG PYTHON_RUNTIME_BASE=python:3.11-alpine@sha256:a10f809ab1427854290907316e1b8a76e4e2ab781cbf1138f42cdeb70f4c665c
 # drift-engine — multi-stage: build C++ binary, then run Python HTTP server
-FROM gcc:12@sha256:f5f15b28d5621396c6b42f7266a61edb60669d19c801b72cc8e0cc2dc0b7dfa8 AS cpp-builder
+FROM ${PYTHON_RUNTIME_BASE} AS cpp-builder
+RUN apk upgrade --no-cache && apk add --no-cache build-base
 WORKDIR /app
 COPY drift_engine.cpp .
 RUN g++ -O2 -std=c++17 -o drift_engine drift_engine.cpp
 
 # ── Python runtime ──────────────────────────────────────────────────────────
 FROM ${PYTHON_RUNTIME_BASE}
-RUN apt-get update \
-    && apt-get upgrade -y --no-install-recommends \
-    && rm -rf /var/lib/apt/lists/*
+RUN apk upgrade --no-cache && apk add --no-cache libstdc++
 WORKDIR /app
 COPY --from=cpp-builder /app/drift_engine ./drift_engine
 COPY server.py requirements.txt ./
-RUN python -m pip install --no-cache-dir --upgrade pip "setuptools>=78.1.1" "wheel>=0.46.2" \
-    && python -m pip install --no-cache-dir -r requirements.txt \
+RUN python -m pip install --no-cache-dir --only-binary=:all: --upgrade pip "setuptools>=78.1.1" "wheel>=0.46.2" \
+    && python -m pip install --no-cache-dir --only-binary=:all: -r requirements.txt \
     && python -m pip check
 
 # Build tools are not runtime dependencies. Validate the graph before removing pip itself.
@@ -25,7 +24,7 @@ RUN python -m pip uninstall -y setuptools wheel \
     && rm -rf /usr/local/lib/python3.11/ensurepip/_bundled \
     && python -c 'from importlib.metadata import distributions; from importlib.util import find_spec; from pathlib import Path; names = {d.metadata["Name"].lower() for d in distributions() if d.metadata["Name"]}; assert not names.intersection({"pip", "setuptools", "wheel"}); assert all(find_spec(n) is None for n in ("pip", "setuptools", "wheel", "pkg_resources")); assert not Path("/usr/local/lib/python3.11/ensurepip/_bundled").exists(); print("Build-only packaging tools and pip absent")'
 
-RUN groupadd --gid 10001 sentinel && useradd --uid 10001 --gid 10001 --no-create-home sentinel
+RUN addgroup -g 10001 sentinel && adduser -D -H -u 10001 -G sentinel sentinel
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HOME=/tmp
 USER 10001:10001
 EXPOSE 7070
