@@ -208,7 +208,14 @@ class DeliveryDrillTests(unittest.TestCase):
             (terraform / ".terraform.lock.hcl").write_bytes(b"changed lock")
             (terraform / "untracked.tf").write_bytes(b"unreviewed override")
             hashes = drill.stage_committed_terraform(checkout, commit, destination)
-            self.assertEqual(hashes, {"main.tf": hashlib.sha256(b"reviewed source").hexdigest()})
+            self.assertEqual(hashes, {
+                "main.tf": hashlib.sha256(b"reviewed source").hexdigest(),
+                ".terraform.lock.hcl": hashlib.sha256(b"reviewed lock").hexdigest(),
+            })
+            self.assertEqual(drill.staged_source_hashes(destination), hashes)
+            (destination / ".terraform.lock.hcl").write_bytes(b"modified lock")
+            self.assertNotEqual(drill.staged_source_hashes(destination), hashes)
+            (destination / ".terraform.lock.hcl").write_bytes(b"reviewed lock")
             self.assertEqual((destination / "main.tf").read_bytes(), b"reviewed source")
             self.assertEqual((destination / ".terraform.lock.hcl").read_bytes(), b"reviewed lock")
             self.assertFalse((destination / "untracked.tf").exists())
