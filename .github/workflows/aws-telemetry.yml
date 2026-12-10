@@ -75,7 +75,12 @@ jobs:
           git diff --exit-code -- .
 
       - name: Initialize providers without backend
-        run: terraform init -backend=false -input=false
+        run: |
+          if git ls-files --error-unmatch .terraform.lock.hcl >/dev/null 2>&1; then
+            terraform init -backend=false -input=false -lockfile=readonly
+          else
+            terraform init -backend=false -input=false
+          fi
 
       - name: Validate configuration
         run: terraform validate
@@ -84,6 +89,15 @@ jobs:
         env:
           AWS_EC2_METADATA_DISABLED: "true"
         run: terraform test -test-directory=tests
+
+      - name: Retain validated provider lockfile for review
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: validated-terraform-provider-lock
+          path: terraform/.terraform.lock.hcl
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 14
 
   delivery-smoke-offline:
     name: AWS delivery smoke safety and cleanup contract
