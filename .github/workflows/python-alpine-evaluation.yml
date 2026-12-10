@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/python-alpine-evaluation.yml"
       - "docker/python-alpine-candidate.Dockerfile"
+      - "docker/python-alpine-dashboard-candidate.Dockerfile"
       - "scripts/compare_alpine_runtime.sh"
   workflow_dispatch:
 

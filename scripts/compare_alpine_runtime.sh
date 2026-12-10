@@ -40,7 +40,9 @@ case "$service" in
   llm-guard|streamlit-dashboard) cp "$service/app.py" "$tmp/context/" ;;
 esac
 # Keep failure evidence; a diagnostic completion is never candidate acceptance.
-if ! docker build -f docker/python-alpine-candidate.Dockerfile \
+dockerfile=docker/python-alpine-candidate.Dockerfile
+if [[ "$service" == streamlit-dashboard ]]; then dockerfile=docker/python-alpine-dashboard-candidate.Dockerfile; fi
+if ! docker build -f "$dockerfile" \
   --build-arg "ALPINE_PYTHON_BASE=$resolved" --build-arg "SERVICE=$service" \
   -t "$candidate" "$tmp/context" > "$out/candidate/build.log" 2>&1; then
   cat "$out/candidate/build.log"
@@ -54,7 +56,7 @@ run=(docker run --rm --pull=never --network none --read-only --cap-drop ALL
 case "$service" in
   drift-engine) probe='import fastapi, uvicorn, psycopg2, server; import subprocess; result = subprocess.run(["ldd", "/app/drift_engine"], check=True, capture_output=True, text=True); assert "not found" not in result.stdout' ;;
   llm-guard) probe='import fastapi, uvicorn, requests, psycopg2, app' ;;
-  streamlit-dashboard) probe='import streamlit, pandas, psycopg2, requests' ;;
+  streamlit-dashboard) probe='import streamlit, pandas, psycopg2, requests, pyarrow; from importlib.metadata import version; from watchdog.observers import Observer; import tempfile; assert version("watchdog") == "7.1.1"; observer = Observer(); observer.start(); observer.stop(); observer.join(5); assert not observer.is_alive()' ;;
 esac
 stdlib='import os, ssl, curses, sqlite3, ctypes, readline; from importlib.util import find_spec; assert os.getuid() == 10001; assert all(find_spec(n) is None for n in ("pip", "setuptools", "wheel", "pkg_resources"))'
 if "${run[@]}" -c "$stdlib" > "$out/candidate/stdlib.log" 2>&1 &&
@@ -64,6 +66,9 @@ else
   echo probes_rejected > "$out/candidate/status.txt"
 fi
 docker run --rm --network none --entrypoint apk "$candidate" info -v > "$out/candidate/os-packages.txt"
+if [[ "$service" == streamlit-dashboard ]]; then
+  docker run --rm --network none --entrypoint cat "$candidate" /usr/local/share/watchdog-wheel.sha256 > "$out/candidate/watchdog-wheel.sha256"
+fi
 scan "$candidate" "$out/candidate"
 python3 - <<'PY'
 import json
