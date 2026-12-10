@@ -22,8 +22,4 @@ docker run --rm --pull=never -v "$PWD/release-candidate:/scan" "$scanner" image 
 test -s release-candidate/sbom.cdx.json
 gzip -n release-candidate/image.tar
 (cd release-candidate && sha256sum image.tar.gz image-id.txt source-commit.txt vulnerabilities.json sbom.cdx.json > SHA256SUMS)
-if [[ "${RELEASE_ENFORCE:-false}" == true ]]; then
-  python3 scripts/check_image_vulnerabilities.py release-candidate/vulnerabilities.json --enforce
-else
-  python3 scripts/check_image_vulnerabilities.py release-candidate/vulnerabilities.json
-fi
+python3 scripts/check_image_vulnerabilities.py release-candidate/vulnerabilities.json --enforce

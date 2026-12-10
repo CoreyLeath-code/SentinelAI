@@ -17,12 +17,17 @@ on:
       - "scripts/*release_candidate.sh"
       - "scripts/smoke_release_images.sh"
       - "scripts/check_release_readiness.py"
+      - "scripts/review_final_acceptance.py"
+      - "scripts/verify_cloud_evidence.py"
+      - "tests/test_final_acceptance.py"
+      - "tests/test_cloud_evidence.py"
       - "scripts/check_release_workflows.py"
       - "scripts/verify_release_bundle.py"
       - "tests/test_release_bundle.py"
       - "tests/test_release_workflows.py"
       - "PRODUCTION_ROADMAP.md"
       - "tests/test_release_candidate.py"
+      - "tests/test_release_transfer_policy.py"
 
 permissions:
   contents: read
@@ -106,7 +111,7 @@ jobs:
     name: Required release container security
     uses: ./.github/workflows/container-security.yml
     with:
-      enforce: ${{ startsWith(github.ref, 'refs/tags/') }}
+      enforce: true
 
   candidate:
     needs: validate
@@ -122,8 +127,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Build, inventory and hash candidate archive
-        env:
-          RELEASE_ENFORCE: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: bash scripts/build_release_candidate.sh "${{ matrix.service }}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
@@ -153,8 +156,6 @@ jobs:
           name: candidate-${{ matrix.service }}-${{ github.sha }}
           path: release-candidate
       - name: Load and verify artifact without rebuilding
-        env:
-          RELEASE_ENFORCE: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: bash scripts/verify_release_candidate.sh "${{ matrix.service }}" release-candidate
 
   smoke-candidate:
@@ -171,8 +172,6 @@ jobs:
           pattern: candidate-*-${{ github.sha }}
           path: candidates
       - name: Start transferred images without rebuilding
-        env:
-          RELEASE_ENFORCE: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: bash scripts/smoke_release_images.sh candidate candidates
 
   publish-container:

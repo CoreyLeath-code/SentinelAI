@@ -24,11 +24,11 @@ All notable release-level changes to SentinelAI are documented here.
 
 ### Known limitations and release blockers
 
-- This is a planned reference release, not a published release or a production certification. Container HIGH findings, live AWS/EKS acceptance and final exact-source release evidence remain open; see [roadmap](PRODUCTION_ROADMAP.md) and [candidate notes](RELEASE_NOTES_v0.2.0.md).
+- This is a planned reference release, not a published release or a production certification. All four reference application images passed enforcing HIGH/CRITICAL scans in PR #188; final exact-source scans, live AWS/EKS acceptance and deployment-specific review remain open; see [roadmap](PRODUCTION_ROADMAP.md) and [candidate notes](RELEASE_NOTES_v0.2.0.md).
 
-## [0.1.1] - tagged source 2026-11-11
+## [0.1.1] - 2026-11-11
 
-The [v0.1.0...v0.1.1 source comparison](https://github.com/CoreyLeath-code/SentinelAI/compare/v0.1.0...v0.1.1) verifies 25 intervening commits. The tag resolves to [283f228](https://github.com/CoreyLeath-code/SentinelAI/commit/283f228b563c6a721c1bd348291b46fd0cd344e9). The date is the tagged commit date; historical release assets and publication metadata were not independently verified.
+The [v0.1.0...v0.1.1 source comparison](https://github.com/CoreyLeath-code/SentinelAI/compare/v0.1.0...v0.1.1) verifies 25 intervening commits. The tag resolves to [283f228](https://github.com/CoreyLeath-code/SentinelAI/commit/283f228b563c6a721c1bd348291b46fd0cd344e9). The [GitHub Release](https://github.com/CoreyLeath-code/SentinelAI/releases/tag/v0.1.1) was published on 2026-11-11 at 18:23:31 UTC and the release API lists no uploaded assets. This does not establish historical GHCR digests or rollback suitability.
 
 - Added optional Firehose telemetry mirroring and private S3 delivery configuration, with Go producer tests and AWS telemetry CI.
 - Added valid Terraform source, variables and outputs for the optional AWS path; updated example environment and Compose configuration.
