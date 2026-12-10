@@ -2,7 +2,7 @@
 # Diagnostic only: never publish or select an alternative image automatically.
 set -euo pipefail
 service="${1:?service required}"
-case "$service" in drift-engine|llm-guard|streamlit-dashboard) ;; *) exit 2 ;; esac
+case "$service" in streamlit-dashboard) ;; *) echo 'Legacy Debian comparison applies only to the dashboard' >&2; exit 2 ;; esac
 mkdir -p comparison
 scanner='aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36'
 default='python:3.11-slim@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34'
