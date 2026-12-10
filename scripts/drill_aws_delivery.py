@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 import uuid
@@ -248,6 +247,37 @@ def write_evidence(directory, project, source_sha, delivery_result):
     return evidence
 
 
+def stage_committed_terraform(checkout, commit, directory):
+    """Stage only regular, reviewed Git blobs, never local overrides or symlinks."""
+    require(re.fullmatch(r"[a-f0-9]{40}", commit), "invalid source commit")
+    tree = subprocess.check_output(
+        ["git", "-C", str(checkout), "ls-tree", "-z", commit, "terraform/"],
+        timeout=15,
+    )
+    staged = {}
+    for entry in tree.split(b"\0"):
+        if not entry:
+            continue
+        metadata, name = entry.split(b"\t", 1)
+        mode, kind, oid = metadata.decode("ascii").split()
+        path = name.decode("utf-8")
+        filename = Path(path).name
+        if not (filename.endswith(".tf") or filename == ".terraform.lock.hcl"):
+            require(not filename.endswith(".tf.json"), "unsupported committed Terraform JSON configuration")
+            continue
+        require(re.fullmatch(r"terraform/[A-Za-z0-9_.-]+", path), "unexpected Terraform source path")
+        require(mode in ("100644", "100755") and kind == "blob", "non-regular Terraform source")
+        require(re.fullmatch(r"[a-f0-9]{40}", oid), "invalid source object")
+        staged[filename] = subprocess.check_output(
+            ["git", "-C", str(checkout), "cat-file", "blob", oid], timeout=15,
+        )
+    require(any(name.endswith(".tf") for name in staged), "no committed Terraform source")
+    for filename, data in staged.items():
+        with (directory / filename).open("xb") as handle:
+            handle.write(data)
+    return {name: hashlib.sha256(data).hexdigest() for name, data in staged.items() if name.endswith(".tf")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--account", required=True, help="explicit disposable AWS account ID")
@@ -268,13 +298,11 @@ def main():
     directory = args.work_directory.resolve()
     os.umask(0o077)
     directory.mkdir(mode=0o700)
-    for source in (ROOT / "terraform").glob("*.tf"):
-        shutil.copyfile(source, directory / source.name)
-    lock = ROOT / "terraform" / ".terraform.lock.hcl"
-    if lock.is_file():
-        shutil.copyfile(lock, directory / lock.name)
+    expected_hashes = stage_committed_terraform(ROOT, source_sha, directory)
     print(f"Disposable project: {project}; recovery state: {directory}", flush=True)
     result = lifecycle(directory, args.account, project)
+    actual_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in directory.glob("*.tf")}
+    require(actual_hashes == expected_hashes, "Terraform source changed during rehearsal")
     write_evidence(directory, project, source_sha, result)
 
 
