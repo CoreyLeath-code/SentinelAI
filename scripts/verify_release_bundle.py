@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Verify the complete release evidence bundle before publishing or deploying."""
 import argparse
+import gzip
 import hashlib
 import json
 import re
+import subprocess
 from pathlib import Path
 
 from scripts.check_image_vulnerabilities import findings
@@ -30,13 +32,38 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def verify_bundle(root, tag, commit, repository):
+def verify_source_archive(archive, tag, commit, checkout):
+    """Compare the exact decompressed archive to Git's reviewed commit archive."""
+    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "invalid tag")
+    require(SHA.fullmatch(commit), "invalid commit")
+    # The repository is small; bound the Git process and compare streaming hashes.
+    expected = subprocess.check_output(
+        ["git", "-C", str(checkout), "archive", "--format=tar",
+         f"--prefix=sentinelai-{tag}/", commit], timeout=120,
+    )
+    expected_digest = hashlib.sha256(expected).hexdigest()
+    actual = hashlib.sha256()
+    remaining = len(expected)
+    with gzip.open(archive, "rb") as stream:
+        while remaining:
+            chunk = stream.read(min(1024 * 1024, remaining))
+            require(bool(chunk), "truncated source archive")
+            actual.update(chunk)
+            remaining -= len(chunk)
+        require(not stream.read(1), "unexpected trailing source archive bytes")
+    require(actual.hexdigest() == expected_digest, "source archive differs from approved Git commit")
+    return True
+
+
+def verify_bundle(root, tag, commit, repository, source_checkout=None):
     require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "invalid tag")
     require(SHA.fullmatch(commit), "invalid commit")
     require(re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository), "invalid repository")
     archive = root / f"sentinelai-{tag}.tar.gz"
     checksum = archive.with_name(archive.name + ".sha256")
     require(checksum.read_text().strip() == f"{sha256(archive)}  {archive.name}", "source archive checksum mismatch")
+    if source_checkout is not None:
+        verify_source_archive(archive, tag, commit, source_checkout)
     gates = read_json(root / "release-gates.json")
     require(gates.get("repository") == repository and gates.get("source_commit") == commit, "workflow source mismatch")
     workflows = gates.get("workflows", {})
@@ -76,10 +103,12 @@ def main():
     parser.add_argument("--tag", required=True)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--repository", required=True)
+    parser.add_argument("--source-checkout", type=Path, default=Path("."),
+                        help="reviewed Git checkout containing the approved source commit")
     args = parser.parse_args()
     try:
-        verify_bundle(args.root, args.tag, args.commit, args.repository)
-    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        verify_bundle(args.root, args.tag, args.commit, args.repository, args.source_checkout)
+    except (OSError, EOFError, ValueError, TypeError, AttributeError, subprocess.SubprocessError) as exc:
         parser.exit(1, f"Invalid release bundle: {exc}\n")
     print("Verified source archive, all workflow records, four image manifests, SBOMs and enforcing scan evidence")
 
