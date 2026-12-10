@@ -195,7 +195,7 @@ def lifecycle(directory, account, project, run=command, smoke=delivery,
         "-var", "telemetry_bucket_force_destroy=true", "-var", "telemetry_retention_days=1",
         "-var", "telemetry_bucket_name=", "-var", "eks_workload_identity=null",
     ]
-    run(["terraform", "init", "-backend=false", "-input=false"], directory, 180)
+    run(["terraform", "init", "-backend=false", "-input=false", "-lockfile=readonly"], directory, 180)
     run(["terraform", "plan", "-input=false", "-out=smoke.plan", *variables], directory, 180)
     verify_plan(json.loads(run(["terraform", "show", "-json", "smoke.plan"], directory, 60)), account, project)
     # Only this newly created isolated state can be destroyed. Always retain
@@ -299,6 +299,8 @@ def main():
     os.umask(0o077)
     directory.mkdir(mode=0o700)
     expected_hashes = stage_committed_terraform(ROOT, source_sha, directory)
+    require((directory / ".terraform.lock.hcl").is_file(),
+            "reviewed committed Terraform provider lockfile required before live rehearsal")
     print(f"Disposable project: {project}; recovery state: {directory}", flush=True)
     result = lifecycle(directory, args.account, project)
     actual_hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in directory.glob("*.tf")}

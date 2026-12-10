@@ -108,6 +108,7 @@ class DeliveryDrillTests(unittest.TestCase):
                     drill.lifecycle(Path(directory), ACCOUNT, PROJECT, run, smoke, Mock(), Mock())
                 operations = [call.args[0][1] for call in run.call_args_list]
                 self.assertEqual(operations, ["init", "plan", "show", "apply", "destroy", "state"])
+                self.assertIn("-lockfile=readonly", run.call_args_list[0].args[0])
                 self.assertIn("telemetry_bucket_force_destroy=true", run.call_args_list[4].args[0])
                 self.assertIn(f"project_name={PROJECT}", run.call_args_list[4].args[0])
 
