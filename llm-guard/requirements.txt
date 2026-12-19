@@ -4,4 +4,4 @@ uvicorn[standard]==0.55.0
 pydantic==2.14.4
 psycopg2-binary==2.9.13
 requests==2.34.2
-prometheus-client==0.26.0
+prometheus-client==0.27.0
